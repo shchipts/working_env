@@ -60,8 +60,8 @@ def read_regions(c, selected):
 
 
 def selection_plan(c):
-    """Keep style labels as text and enforce an image-disjoint manual split."""
-    plan, images = {}, {}
+    """Keep style labels as text and honor the manual split for each zone."""
+    plan = {}
     for row in rows(Path(c["data_dir"]) / c["selection"]):
         i = row["image_id"].strip()
         z = int(row["zone_id"])
@@ -71,8 +71,6 @@ def selection_plan(c):
             raise ValueError(f"Check image_id, zone_id, visual_style and split: {row}")
         if (i, z) in plan:
             raise ValueError(f"Duplicate selection: {i} zone {z}")
-        if images.setdefault(i, part) != part:
-            raise ValueError(f"Image {i} occurs in both train and val")
         plan[i, z] = part, style
     counts = {p: sum(v[0] == p for v in plan.values()) for p in ("train", "val")}
     expected = c.get("expected_zones")

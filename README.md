@@ -125,7 +125,8 @@ Run `python scripts/package_gpu01.py --gpu50` and upload
 `outputs/kaggle/chartline_gpu50.zip` as a private code dataset. Import
 `notebooks/GPU-50.ipynb` in a fresh GPU session. Attach the code, ROGII
 training data and one selected_zones.csv with image_id, zone_id (zero-based),
-visual_style (text), split (37 train and 19 val). Keep each image in one split.
+visual_style (text), split (37 train and 19 val). Different zones from the same image
+may appear in both splits. Overlapping zones can inflate validation scores.
 Start from scratch. Validation runs every 100 optimizer updates through 2,000.
 Download GPU-50.zip and extract under outputs/ for notebook 06.
 validation_by_style.csv averages validation windows within each style.

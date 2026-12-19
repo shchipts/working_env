@@ -36,9 +36,9 @@ smoke checks. Keep competition data and experiment artifacts outside Git.
   individual tracks across about 20 visual categories. The observed minimum,
   mean and maximum counts are 1, 3 and 15 curves per zone. The observed window
   maximum is 15. Wider scans can exceed this.
-- GPU-50 reads the manual image-disjoint split in selected_zones.csv. The 37
+- GPU-50 reads the manual zone split in selected_zones.csv. The 37
   training zones and 19 validation zones have string visual_style labels for
-  diagnostics only. Preserve these validation images when expanding the pool.
+  diagnostics only. Preserve these validation zones when expanding the pool.
   GPU full still defaults to random splitting unless manual_split is enabled.
 - CPU debug deliberately evaluates training windows. A high score establishes
   memorization only. For GPU evaluation, report separately on thick separated
