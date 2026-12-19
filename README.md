@@ -62,3 +62,11 @@ rate follows the update count. Changing the budget changes the cosine schedule.
   zones use five anchors, jittered per GPU training epoch and fixed for validation.
   Gradient accumulation uses one window at a time and flushes at epoch end.
   The CPU profile disables jitter. No photometric augmentation is applied.
+
+## Inspect and back up a run
+
+Open [06_training_results.ipynb](notebooks/06_training_results.ipynb) after
+the first validation. Select the run folder and run all cells to compare the
+best and latest metrics and saved images. Set the optional backup directory
+after training finishes to archive both checkpoints, metadata and diagnostics.
+Use best.pt for inference and last.pt with resume=True in notebook 03 to continue.
