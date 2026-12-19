@@ -1,7 +1,7 @@
 # Wellbore curve recognition design
 
 This document records the decisions behind the implementation through commit
-`4bdef51`. Update it when a decision changes. For an individual experiment,
+`484b3bb`. Update it when a decision changes. For an individual experiment,
 use its saved `config.yaml`, `split.csv`, history and code revision to reproduce
 the run. See the [README](README.md) for installation and notebook commands.
 
@@ -22,7 +22,7 @@ as background during detector training would teach inconsistent labels.
 | Extracted files → windows → masks | Implemented. Wrap handling is provisional. |
 | Window → individual masks, scores and features | Implemented. Synthetic CPU checks include a 1,600 × 450 forward/backward pass, resumption and export. |
 | Windows → complete zone | Overlapping prediction files are available. Identity matching and polyline reconstruction remain open. |
-| Entire scan → tracks → selected curves → submission | Planned. Real-data accuracy, official scoring and GPU throughput still need measurement. |
+| Entire scan → tracks → selected curves → submission | Planned. Window metrics are available. End-to-end scoring remains open. |
 
 The initial environment is Windows, Python 3.12.3 and 16 GB RAM. GPU targets
 are Kaggle and Colab Pro. Keep reusable logic in [the package](src/chartline/)
@@ -65,7 +65,8 @@ and [rasterizer](src/chartline/data/masks.py).
    supervision in overlapping crops. Derive counts from active IDs.
 2. Use top-left source pixel coordinates, x rightward and y downward. Interpret
    rectangles as half-open bounds and check alignment against the reference PNG.
-   Crop the exact zone width with no margins, noise exclusion, calibration or
+   Intersect rectangles with the TIFF bounds first. Reject an empty intersection.
+   Keep curve coordinates in the original image frame. Crop the clipped width with no margins, noise exclusion, calibration or
    resizing. Preserve colors, printed grids, fills and text. Composite alpha
    over white and expand grayscale to RGB.
 3. Build windows and targets on demand. The single-process reader keeps one
@@ -113,6 +114,44 @@ long-zone starts. Randomize with seed plus epoch. Small outer deviations
 retain informative ends. Training windows need no common overlap. Fixed
 sampling can miss regions, so include full-coverage evaluation later.
 
+### GPU-FULL inputs and sampling
+
+Use [GPU-FULL.ipynb](notebooks/GPU-FULL.ipynb) with the private code bundle
+built by `python scripts/package_gpu01.py --gpufull`, extracted batch 2 TIFFs,
+`train_curves_b02.csv` and the following two files. Each CSV must appear once
+under Kaggle inputs. Both can share one private dataset.
+
+| File | Authority and usage |
+|---|---|
+| `selected_zones.csv` | Sole source for membership, `split` (train or val) and `visual_style`. Removing five style 4b zones leaves 331 zones, 250 train and 81 validation. Image `1c689a3d` supplies all three style 15 training zones. |
+| `outputs/zone_analysis/zones.csv` | Reuse the original 336 rows from notebook 08. Join training rows on string `image_id` and integer `zone_id` for `within_8px`. Ignore its split and style columns. No need to upload `styles.csv`. |
+
+Visual styles are approximate human groupings. Example suffixes such as
+`10_2` denote another example of `10`. Keep `10b` distinct. Use canonical
+strings in the selection CSV. Some styles occur on a single image, so
+different zones of one image may span both splits. Overlapping zones may
+even share curves. Use the unseen-image results to assess generalization.
+
+Style 1 accounted for about 42% of natural training windows in the initial
+analysis and usually has one or two curves. Style 4 often has tightly packed
+curves crossing at shallow angles. Styles 3 and 10 generally have more
+separation. The [mixture](src/chartline/data/mixture.py) balances common
+layouts and difficult geometry while limiting repetition of rare examples.
+
+| Share before capping | Training window allocation |
+|---|---|
+| 60% | Proportional to each zone's natural window count. |
+| 25% | Allocate to styles proportional to the square root of their natural window counts, then proportionally to windows within each style. |
+| 15% | Proportional to natural windows among zones with `within_8px >= 0.50`. This proximity statistic concerns neighboring curves and is independent of the scoring tolerance. |
+
+Cap each zone's expected count at three times its natural count and
+redistribute excess proportionally among uncapped zones. Systematic rounding
+preserves the epoch size. Group windows by zone for TIFF reuse. A zone can
+be skipped or repeated in one epoch. Validation uses all fixed sampled
+windows without reweighting. The reviewed geometry gives 1,032 training
+windows (129 updates) per epoch and 347 validation windows. Check the
+notebook's counts after clipping against actual TIFF dimensions.
+
 ## Network and design rationale
 
 The [ChartLine paper](https://doi.org/10.3390/s24217015), particularly
@@ -136,6 +175,14 @@ helps with neighboring curves and excursions. Global queries can associate
 disconnected parts. Independent sigmoids allow coincident masks. GroupNorm
 supports one-window batches. Twenty queries leave headroom above the observed
 15. Training raises an error if the window exceeds capacity.
+
+GPU-FULL starts from scratch with the GPU-50 network, matching and losses.
+The changes concern training data, sampling, monitoring and recovery.
+Gridlines, labels and track borders are background. They receive no dedicated
+queries. A query's existence probability and its per-pixel mask probabilities
+answer different questions. An unmatched query can produce a sharp duplicate
+mask even at very low existence probability because only matched queries
+receive direct mask supervision. Query indices carry no stable curve identity.
 
 ## Matching and training objectives
 
@@ -178,9 +225,14 @@ flush partial batches at epoch end. Count successful optimizer updates.
 | Validation and saving interval | 25 | 100 | 100 |
 
 GPU warmup rises from a 0.00001 baseline, then cosine decay ends at
-0.000003. With 185 windows, GPU-50 takes 24 updates per epoch.
-Short zones reduce this. Training stops at the update budget with a final
-validation. Automatic early stopping is deferred.
+0.000003. GPU-FULL targets 8,000 successful updates, about 62 epochs.
+Use a single Kaggle GPU execution with Save Version → Save & Run All.
+The nine-hour soft limit starts in the first code cell, including setup,
+pauses and scheduled validation. This leaves about one hour for finishing
+within a 15-hour cumulative target after five hours already used. The trainer
+checks time between updates and after validation. Final validation, saving
+and export can run past the limit. A platform interruption can prevent export.
+Performance-based early stopping remains deferred.
 
 1. Use notebooks 02 and 03 to verify crops and overfit one representative
    window, ideally three or four intersecting curves. Check that the count
@@ -206,6 +258,48 @@ validation. Automatic early stopping is deferred.
    run with a new optimizer. Notebook 06 can archive checkpoints and diagnostics
    to persistent storage before a cloud session ends.
 
+### GPU-FULL monitoring and recovery
+
+- Progress prints after the first update and every ten updates. Treat the
+  remaining-time estimate as provisional until validation has run. Full
+  validation runs every 100 updates and at the final stop.
+- In `history.csv`, unprefixed validation scores average windows. The
+  `style_` columns average style means equally. The `shared_` and `unseen_`
+  columns group validation windows by whether the image occurs in training.
+  Signed count error is predicted minus true. Exact count accuracy measures
+  the fraction of windows with matching counts, irrespective of mask quality.
+- Compare `validation_by_style.csv` with expected and cumulative observed
+  counts in `sampling_by_style.csv`. Session training and validation seconds
+  are separate. See `runtime.txt` for elapsed time and peak allocated memory.
+- Keep resumable `checkpoint_002000.pt`, `checkpoint_004000.pt`,
+  `checkpoint_006000.pt` and `checkpoint_008000.pt` as reached. Download
+  `GPU-FULL.zip` and extract into `outputs/`. Use notebook 06 for histories
+  and point notebook 09 at `outputs/GPU-FULL` for query diagnostics.
+  For recovery, set `previous` to the extracted run directory with `last.pt`.
+  Preserve the selection and sampling distribution. Reset the time allowance
+  to the remaining budget because the timer starts anew each session.
+
+### Observed baselines
+
+| Experiment | Instance score | Combined Dice | Interpretation |
+|---|---:|---:|---|
+| CPU debug, best update 475 | 0.9831 | 0.9852 | Deliberate one-window overfit |
+| CPU-02, four unseen windows | 0.7597 | 0.7791 | Same track, training reference excluded |
+| GPU-01, update 500 | 0.9859 | 0.9877 | Kaggle pipeline check on the training window |
+| GPU-50, final update 2,000 | 0.5675 | 0.7181 | 76 sampled validation windows, mean absolute count error 1.237 |
+
+GPU-50 took about 91 minutes with 2.72 GiB peak allocation. Its instance
+score rose from 0.270 at update 300 to 0.508 at 800, then improved more
+slowly. These observations describe one run. GPU-FULL changes the validation
+population and cost per check. Compare common windows for model comparisons.
+
+CPU-06 through CPU-11 often predicted three curves regardless of true count
+after one-window training. Notebook 07 shows grid and border false positives,
+missed thin grayscale lines and poor transfer to wraps and dense clusters.
+GPU-50 diagnostics also showed merged trajectories, duplicate queries and
+plausible low-confidence curves. Inspect masks alongside scores before
+changing thresholds. A good union mask can still hide poor separation.
+
 ## Prediction and downstream work
 
 Notebook 05 [exports](src/chartline/inference/predictor.py) one NPZ per
@@ -214,6 +308,12 @@ query embeddings and mask-weighted pixel feature means and standard deviations.
 Pooling keeps pixels above the configured threshold. The 128 query values,
 32 means, 32 standard deviations and one confidence give 193 candidate features.
 Pooling discards spatial order. Validate feature stability across windows.
+
+The NPZ retains all 20 queries. The 0.5 existence cutoff is a validation
+baseline. For classifier candidate generation, test more permissive thresholds
+against candidate recall, duplicates and processing cost. Keep confidence
+as a feature. A downstream classifier can reject extra proposals but cannot
+recover a curve that was discarded or separate a merged mask on its own.
 
 Planned steps follow in dependency order.
 
@@ -246,6 +346,25 @@ Planned steps follow in dependency order.
    unselected curves. Outside-zone labels are unknown. Start with original
    zones and later reproduce automatic track extraction during training.
 
+### Classifier feature design
+
+Use image and track context to capture visual style implicitly. Manual
+`visual_style` supports sampling and diagnostics only. No explicit style
+classifier is planned. Keep original evaluation zones for clipping and label
+assignment even when a zone contains multiple tracks.
+
+- Measure color, stroke thickness and solid, dashed or dotted appearance
+  from original RGB pixels along each candidate. The continuous supervision
+  mask bridges dashes and uses a fixed stroke width, so it loses these cues.
+- Describe the composition of the whole track before annotation selection.
+  Include candidate count and the distribution of colors, thicknesses and
+  line styles across candidate curves. Deduplicate repeated proposals first.
+- Add the four agreed relative features within each track, `median_x_rank`,
+  `frequency_rank`, `nearest_curve_distance` and `overlap_with_other_curves`.
+  Combine these with image, zone, geometry and exported neural features.
+  Define ranking ties, missing neighbors and aggregation across windows
+  during implementation. Compute the same features at training and inference.
+
 ## Deferred experiments
 
 Keep the split, representative windows and update budgets fixed when comparing
@@ -261,4 +380,4 @@ higher held-out Curve-PQ once reconstruction is available.
 | Model cost | Ablate CMA, SSF scales and directional capacity. Compare dilation or deeper/asymmetric pooling if context is inadequate. Benchmark CPU and GPU before increasing query capacity. |
 | Generalization | If time permits, test mild brightness, contrast, saturation, gamma, noise and blur. Preserve meaningful hues. Current sampling already varies vertical position. No resizing, flipping, geometric distortion or synthetic occlusion in the baseline. |
 | Broader inference | Investigate verified empty windows, confidence calibration and larger query counts if false detections or saturation warrant it. Never assume unannotated areas are empty. Defer dedicated attribute heads until image-based estimates are evaluated. |
-| Training operations | Evaluate early stopping, persistent cloud storage and caching after throughput measurements. Consider a final all-336 fit only after locking evaluation results and accounting for classifier holdout leakage. |
+| Training operations | Evaluate early stopping, persistent cloud storage and caching after throughput measurements. Reassess excluded 4b annotations before any expanded fit. Protect the classifier holdout. |
