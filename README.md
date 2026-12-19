@@ -1,5 +1,7 @@
 # Wellbore ChartLine
 
+See [Design decisions and experiment plan](DESIGN.md) for the architecture, data rules, training parameters and deferred work.
+
 A [ChartLine](https://doi.org/10.3390/s24217015) adaptation for overlapping well-log
 curves. A residual feature pyramid uses bidirectional row and column LSTMs and
 channel attention at stride 4 and 8. Twenty transformer queries predict independent
