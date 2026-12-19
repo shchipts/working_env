@@ -1,0 +1,11 @@
+device: cpu
+image_id: null  # Set to a quoted image ID before training
+workers: 0
+effective_batch_size: 1
+learning_rate: 0.001
+scheduler: null
+mixed_precision: false
+max_updates: 500
+warmup_updates: 0
+validation_interval: 25
+train_jitter: [0, 0, 0, 0, 0]

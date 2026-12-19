@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local competition inputs and experiment artifacts
+/data/*
+!/data/README.md
+/outputs/*
+!/outputs/.gitkeep

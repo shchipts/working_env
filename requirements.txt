@@ -1,0 +1,2 @@
+-e .
+jupyterlab>=4
