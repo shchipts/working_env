@@ -8,9 +8,10 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--gpu50", action="store_true")
-    gpu50 = parser.parse_args().gpu50
-    name = "gpu50" if gpu50 else "gpu01"
-    profile = "gpu_50_zones" if gpu50 else "cpu_debug"
+    parser.add_argument("--gpufull", action="store_true")
+    args = parser.parse_args()
+    name = "gpufull" if args.gpufull else "gpu50" if args.gpu50 else "gpu01"
+    profile = {"gpufull": "gpu_full", "gpu50": "gpu_50_zones", "gpu01": "cpu_debug"}[name]
     root = Path(__file__).resolve().parents[1]
     archive = root / f"outputs/kaggle/chartline_{name}.zip"
     archive.parent.mkdir(parents=True, exist_ok=True)

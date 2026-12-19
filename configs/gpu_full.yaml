@@ -1,4 +1,11 @@
-train_zone_limit: null
+manual_split: true
+expected_zones: {train: 250, val: 81}
+geometry: zones.csv
+sampling_mix: [0.60, 0.25, 0.15]
+dense_threshold: 0.50
+oversampling_cap: 3
 max_updates: 8000
 warmup_updates: 400
-validation_interval: 250
+validation_interval: 100
+milestones: [2000, 4000, 6000, 8000]
+session_hours: 9

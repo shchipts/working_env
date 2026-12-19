@@ -38,8 +38,10 @@ smoke checks. Keep competition data and experiment artifacts outside Git.
   maximum is 15. Wider scans can exceed this.
 - GPU-50 reads the manual zone split in selected_zones.csv. The 37
   training zones and 19 validation zones have string visual_style labels for
-  diagnostics only. Preserve these validation zones when expanding the pool.
-  GPU full still defaults to random splitting unless manual_split is enabled.
+  diagnostics only.
+- GPU-FULL uses the expanded manual split. Exclude 4b due to boundary annotations
+  and train on all three style 15 zones to retain the unique layout. Report
+  validation separately for shared and unseen images.
 - CPU debug deliberately evaluates training windows. A high score establishes
   memorization only. For GPU evaluation, report separately on thick separated
   curves with crossings, thin dense clusters, and one or two curves with rapid
@@ -173,7 +175,7 @@ flush partial batches at epoch end. Count successful optimizer updates.
 | Warmup updates | 0 | 100 | 400 |
 | Schedule | Constant | Cosine | Cosine |
 | Mixed precision | Off | On | On |
-| Validation and saving interval | 25 | 100 | 250 |
+| Validation and saving interval | 25 | 100 | 100 |
 
 GPU warmup rises from a 0.00001 baseline, then cosine decay ends at
 0.000003. With 185 windows, GPU-50 takes 24 updates per epoch.

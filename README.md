@@ -57,9 +57,7 @@ rate follows the update count. Changing the budget changes the cosine schedule.
 - For CUDA install the appropriate PyTorch build first and select gpu_50_zones
   or gpu_full. These profiles expect extracted files. Set data_dir to the data
   root and annotations to e.g. train_curves_b*.csv. Scans may be in subfolders.
-  GPU-50 requires the manual split below. GPU full uses a seeded random
-  image split by default. To preserve the holdout, set manual_split to true
-  and assign every zone of each held-out image to val in the expanded CSV.
+  GPU-50 and GPU-FULL use manual zone splits. See the GPU-FULL instructions below.
 - With fixed_center null, zones up to 8000 rows receive full coverage. Longer
   zones use five anchors, jittered per GPU training epoch and fixed for validation.
   Gradient accumulation uses one window at a time and flushes at epoch end.
@@ -131,3 +129,36 @@ Start from scratch. Validation runs every 100 optimizer updates through 2,000.
 Download GPU-50.zip and extract under outputs/ for notebook 06.
 validation_by_style.csv averages validation windows within each style.
 For recovery attach the extracted run and set previous in the notebook.
+
+## GPU-FULL on Kaggle
+
+Build with `python scripts/package_gpu01.py --gpufull`. Import
+`notebooks/GPU-FULL.ipynb` in a fresh private notebook with one GPU.
+Attach the following inputs once each. Internet can stay off.
+
+- `outputs/kaggle/chartline_gpufull.zip` as a private code dataset
+- ROGII training data with extracted batch 2 TIFFs and `train_curves_b02.csv`
+- `selected_zones.csv` with image_id, zone_id, visual_style and split
+  (250 train, 81 val). Remove 4b and put all style 15 zones in train.
+- Original notebook 08 `zones.csv`. Only training keys and within_8px are used.
+
+Use Save Version → Save & Run All. Training starts from scratch. Each epoch
+mixes 60% natural windows, 25% proportional to square root of style window
+counts and 15% natural windows within dense zones (within_8px ≥ 0.50).
+Expected counts cap at 3× natural with excess redistributed proportionally.
+Actual cumulative counts appear in sampling_by_style.csv. Validation uses
+fixed natural windows every 100 updates and at the final stop. History includes
+window means, equal style means and shared/unseen image means when available.
+Signed count error is predicted minus true. Best uses window mean instance_score.
+
+The nine-hour session timer includes setup from the first code cell and
+scheduled validation. It checks between updates and after validation. Allow
+extra time for final validation and export. A platform interruption can lose
+unsaved output. For recovery from saved outputs set previous in the notebook
+and adjust session_hours for the new session. Keep inputs unchanged.
+
+Download GPU-FULL.zip and extract under outputs. Use GPU-FULL in notebook 06
+and point notebook 09 at outputs/GPU-FULL. Keep best.pt for inference,
+last.pt for recovery and the full folder for history. Resumable milestone
+files checkpoint_002000.pt through checkpoint_008000.pt are kept every
+2,000 updates reached. For milestone inference use the filename stem as which.

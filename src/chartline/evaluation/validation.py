@@ -16,6 +16,9 @@ def evaluate(model, data, items, c, plot=None, details=None):
         g = g.to(c["device"])
         o = model(image.to(c["device"]))
         metrics = scores(o, g, c)
+        if c.get("sampling_mix"):
+            delta = int((o["exists"].sigmoid() >= c["exist_threshold"]).sum()) - len(g)
+            metrics.update(signed_count_error=delta, exact_count_accuracy=int(delta == 0))
         metrics["val_loss"] = float(sum(losses(o, g, c).values()))
         totals.update(metrics)
         if details is not None:
