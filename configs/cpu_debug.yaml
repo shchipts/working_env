@@ -1,5 +1,7 @@
 device: cpu
-image_id: null  # Set to a quoted image ID before training
+image_id: "2b4bdd31"
+zone_id: 2
+fixed_center: 0.5
 workers: 0
 effective_batch_size: 1
 learning_rate: 0.001

@@ -19,3 +19,15 @@ effective_batch_size: 8
 learning_rate: 0.0003
 scheduler: cosine
 mixed_precision: true
+annotations: train_curves.csv
+selection: selected_zones.csv
+fixed_center: null
+wrap_fraction: 0.7
+wrap_max_dy: 10
+exist_threshold: 0.5
+pixel_threshold: 0.5
+focal_gamma: 0
+dice_weight: 5
+bce_weight: 2
+empty_weight: 0.1
+clip_grad: 1.0

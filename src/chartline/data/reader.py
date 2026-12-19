@@ -1,0 +1,97 @@
+import csv
+import json
+import random
+from pathlib import Path
+
+from PIL import Image
+
+
+def rows(path):
+    csv.field_size_limit(128 * 1024**2)
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        yield from csv.DictReader(f)
+
+
+def regions(c):
+    root = Path(c["data_dir"])
+    selected = {}
+    for row in rows(root / c["selection"]):
+        i, z = row["image_id"].strip(), int(row["zone_id"])
+        if c.get("image_id") and i != c["image_id"]:
+            continue
+        if c.get("zone_id") is not None and z != c["zone_id"]:
+            continue
+        if z < 0:
+            raise ValueError("Zone indices start at zero")
+        selected.setdefault(i, set()).add(z)
+    result = {}
+    for path in sorted(root.glob(c["annotations"])):
+        for row in rows(path):
+            i = row["id"]
+            if i not in selected:
+                continue
+            boxes = json.loads(row["zone"])
+            curves = json.loads(row["curves"])
+            for z in sorted(selected.pop(i)):
+                box = tuple(map(int, boxes[z]))
+                x, y, r, b = box
+                if not (0 <= x < r and 0 <= y < b):
+                    raise ValueError(box)
+                result[i, z] = (box, curves)
+    if selected or not result:
+        raise ValueError(
+            f"Check selection and annotation files. Missing IDs: {list(selected)}"
+        )
+    return result
+
+
+def split(c, regions):
+    keys = sorted(regions)
+    if c["device"] == "cpu":
+        return keys, keys
+    ids = sorted({i for i, z in keys})
+    if len(ids) < 2:
+        raise ValueError("Held-out validation needs at least two wells")
+    rng = random.Random(c["seed"])
+    rng.shuffle(ids)
+    held = set(ids[: max(1, round(len(ids) * c["validation_fraction"]))])
+    train = [k for k in keys if k[0] not in held]
+    rng.shuffle(train)
+    return train[: c.get("train_zone_limit")], [k for k in keys if k[0] in held]
+
+
+class Scans:
+    """Cache only the last opened image. Use only with trusted competition scans."""
+
+    def __init__(self, c):
+        self.root = Path(c["data_dir"])
+        self.path = self.image = None
+
+    def crop(self, i, box, reference=False):
+        name = i + (".png" if reference else ".tif")
+        path = self.root / name
+        if not path.exists():
+            path = next(self.root.rglob(name), None)
+            if path is None:
+                raise FileNotFoundError(name)
+        if path != self.path:
+            if self.image:
+                self.image.close()
+            self.path = None
+            limit = Image.MAX_IMAGE_PIXELS
+            try:
+                Image.MAX_IMAGE_PIXELS = 500_000_000
+                self.image = Image.open(path)
+                self.path = path
+            finally:
+                Image.MAX_IMAGE_PIXELS = limit
+        if box[2] > self.image.width or box[3] > self.image.height:
+            raise ValueError(f"{box} exceeds {path} dimensions {self.image.size}")
+        tile = self.image.crop(box)
+        if reference:
+            return tile
+        if "A" in tile.getbands():
+            white = Image.new("RGB", tile.size, "white")
+            white.paste(tile, mask=tile.getchannel("A"))
+            return white
+        return tile.convert("RGB")

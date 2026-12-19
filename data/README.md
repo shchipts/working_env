@@ -1,12 +1,18 @@
 # Local inputs
 
-Keep competition files here on an authorized machine. Git ignores everything in
-this directory except this guide. A separate cloud checkout needs its own copy.
+Git ignores everything here except this guide. Keep competition data on an authorized machine.
 
-- selected_zones.csv with columns `image_id,zone_id`. Preserve leading zeros in
-  image IDs and use zero-based indices into the original zone list.
-- train_manifest.csv and corresponding train_curves_bXX.csv rows
-- Matching TIFF and reference PNG in train_images_bXX/ and train_masks_bXX/
-- metric.py and metric_native.rs for checking official scoring behavior
+For the default Windows CPU run place these extracted files directly in this folder.
 
-For CPU debugging, one image and its matching records are enough.
+- `2b4bdd31.tif` RGB, RGBA or grayscale scan
+- `2b4bdd31.png` optional reference mask for notebook 02 only
+- `train_curves.csv` with columns `id,curves,zone`. Keep the original JSON lists and CSV quoting. Rectangles use source pixels [left, top, right, bottom] with exclusive right and bottom.
+- `selected_zones.csv` with the following header and example row
+
+```csv
+image_id,zone_id
+2b4bdd31,2
+```
+
+Preserve leading zeros. Zone 2 means the third rectangle. Multiple rows are supported.
+Use the original zero-based list order for both zones and curves. No manifest is required.
