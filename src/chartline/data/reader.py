@@ -54,6 +54,10 @@ def read_regions(c, selected):
 
 def split(c, regions):
     keys = sorted(regions)
+    if c.get("single_window_debug"):
+        if len(keys) != 1 or c.get("fixed_center") is None:
+            raise ValueError("Single-window debug requires one zone and a fixed center")
+        return keys, keys
     if c["device"] == "cpu":
         return keys, keys
     ids = sorted({i for i, z in keys})
@@ -77,7 +81,9 @@ class Scans:
     def crop(self, i, box, reference=False):
         name = i + (".png" if reference else ".tif")
         path = self.root / name
-        if not path.exists():
+        if self.path is not None and self.path.name == name:
+            path = self.path
+        elif not path.exists():
             path = next(self.root.rglob(name), None)
             if path is None:
                 raise FileNotFoundError(name)

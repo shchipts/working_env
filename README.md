@@ -99,3 +99,22 @@ starts appear once. Summaries exclude any training overlap, conservatively
 using whole training zones for non-fixed training. Full mode includes all
 windows, including overlapping ones. Its averages describe the sampled
 windows and are not an independent generalization score.
+
+## GPU-01 on Kaggle
+
+Run `python scripts/package_gpu01.py` from the checkout. Upload the generated
+`outputs/kaggle/chartline_gpu01.zip` as a private Kaggle dataset. Import
+[GPU-01.ipynb](notebooks/GPU-01.ipynb) as a private notebook. Attach the
+code dataset, competition training data and a private selected_zones.csv
+including 2b4bdd31,2. Enable one GPU and run the notebook. Use only one
+copy of each input. No GitHub token or network install is required with
+Kaggle's preinstalled dependencies.
+
+This run intentionally uses the CPU debug profile on CUDA, with the same
+central window for training and evaluation. After a two-update checkpoint
+test, resume to 500. Download GPU-01.zip before ending the session or keep
+the completed version outputs. Extract into local outputs/ and select GPU-01
+in notebook 06. Keep the matching code archive separately. Kaggle paths
+in the saved config refer to input mounts. For Windows inference use local
+paths with experiment("cpu_debug", run="GPU-01"). Never enable
+single_window_debug for held-out training.
