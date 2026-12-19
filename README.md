@@ -72,3 +72,30 @@ the first validation. Select the run folder and run all cells to compare the
 best and latest metrics and saved images. Set the optional backup directory
 after training finishes to archive both checkpoints, metadata and diagnostics.
 Use best.pt for inference and last.pt with resume=True in notebook 03 to continue.
+
+## Compare CPU experiments
+
+1. Edit [configs/cpu_experiments.csv](configs/cpu_experiments.csv). Each ID
+   names one output folder. CPU-02 and CPU-03 target image 2b4bdd31, zone 2.
+   Fill the remaining IDs and zero-based zone indices before selecting those
+   experiments. Their scans and annotation rows must be available. The CSV
+   is independent of selected_zones.csv.
+2. In [05](notebooks/05_prediction.ipynb), select experiment IDs. The source
+   checkpoint defaults to outputs/cpu_debug/best.pt. Set the annotations
+   filename or glob in the notebook if needed. The runner always uses CPU.
+   Each experiment saves experiment.yaml, metrics.csv and six-panel PNGs.
+   Set save_raw to yes for per-window NPZ files. Completed folders are
+   skipped. Use a fresh ID to repeat a case or compare another checkpoint.
+3. In [06](notebooks/06_training_results.ipynb), list training folder names
+   such as cpu_debug and GPU-01. Each gets its own learning_curves.png.
+   Inference-only experiments share the source model's training history.
+4. In [07](notebooks/07_experiment_results.ipynb), list prediction experiment
+   IDs. Choose all, worst_5, a list of zero-based window numbers or an empty
+   list for tables only. This refreshes outputs/experiments_summary.csv
+   for the selected experiments without running the model.
+
+Anchor mode evaluates fixed positions including the center. Clipped duplicate
+starts appear once. Summaries exclude any training overlap, conservatively
+using whole training zones for non-fixed training. Full mode includes all
+windows, including overlapping ones. Its averages describe the sampled
+windows and are not an independent generalization score.

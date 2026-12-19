@@ -24,6 +24,13 @@ def regions(c):
         if z < 0:
             raise ValueError("Zone indices start at zero")
         selected.setdefault(i, set()).add(z)
+    return read_regions(c, selected)
+
+
+def read_regions(c, selected):
+    """Read explicit image → zone sets independently of the training selection."""
+    root = Path(c["data_dir"])
+    selected = selected.copy()
     result = {}
     for path in sorted(root.glob(c["annotations"])):
         for row in rows(path):
