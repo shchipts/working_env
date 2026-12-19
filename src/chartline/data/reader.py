@@ -87,20 +87,21 @@ class Scans:
             path = next(self.root.rglob(name), None)
             if path is None:
                 raise FileNotFoundError(name)
-        if path != self.path:
-            if self.image:
-                self.image.close()
-            self.path = None
-            limit = Image.MAX_IMAGE_PIXELS
-            try:
-                Image.MAX_IMAGE_PIXELS = 500_000_000
+        # TIFF decoding can repeat Pillow's size check during the first crop.
+        limit = Image.MAX_IMAGE_PIXELS
+        try:
+            Image.MAX_IMAGE_PIXELS = 500_000_000
+            if path != self.path:
+                if self.image:
+                    self.image.close()
+                self.path = None
                 self.image = Image.open(path)
                 self.path = path
-            finally:
-                Image.MAX_IMAGE_PIXELS = limit
-        if box[2] > self.image.width or box[3] > self.image.height:
-            raise ValueError(f"{box} exceeds {path} dimensions {self.image.size}")
-        tile = self.image.crop(box)
+            if box[2] > self.image.width or box[3] > self.image.height:
+                raise ValueError(f"{box} exceeds {path} dimensions {self.image.size}")
+            tile = self.image.crop(box)
+        finally:
+            Image.MAX_IMAGE_PIXELS = limit
         if reference:
             return tile
         if "A" in tile.getbands():
