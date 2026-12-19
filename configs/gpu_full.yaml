@@ -1,4 +1,0 @@
-train_zone_limit: null
-max_updates: 8000
-warmup_updates: 400
-validation_interval: 250
