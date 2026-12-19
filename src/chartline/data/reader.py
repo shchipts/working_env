@@ -1,6 +1,7 @@
 import csv
 import json
 import random
+from contextlib import contextmanager
 from pathlib import Path
 
 from PIL import Image
@@ -30,6 +31,7 @@ def regions(c):
 def read_regions(c, selected):
     """Read explicit image → zone sets independently of the training selection."""
     root = Path(c["data_dir"])
+    scans = Scans(c)
     selected = selected.copy()
     result = {}
     for path in sorted(root.glob(c["annotations"])):
@@ -39,12 +41,17 @@ def read_regions(c, selected):
                 continue
             boxes = json.loads(row["zone"])
             curves = json.loads(row["curves"])
+            width, height = scans.size(i)
             for z in sorted(selected.pop(i)):
                 box = tuple(map(int, boxes[z]))
                 x, y, r, b = box
-                if not (0 <= x < r and 0 <= y < b):
-                    raise ValueError(box)
-                result[i, z] = (box, curves)
+                # Preserve source coordinates. Only the crop bounds change.
+                clipped = max(0, x), max(0, y), min(width, r), min(height, b)
+                if clipped[0] >= clipped[2] or clipped[1] >= clipped[3]:
+                    raise ValueError(
+                        f"{i} zone {z}: {box} has no usable area within {width}x{height}"
+                    )
+                result[i, z] = (clipped, curves)
     if selected or not result:
         raise ValueError(
             f"Check selection and annotation files. Missing IDs: {list(selected)}"
@@ -78,7 +85,8 @@ class Scans:
         self.root = Path(c["data_dir"])
         self.path = self.image = None
 
-    def crop(self, i, box, reference=False):
+    @contextmanager
+    def _open(self, i, reference=False):
         name = i + (".png" if reference else ".tif")
         path = self.root / name
         if self.path is not None and self.path.name == name:
@@ -97,11 +105,24 @@ class Scans:
                 self.path = None
                 self.image = Image.open(path)
                 self.path = path
-            if box[2] > self.image.width or box[3] > self.image.height:
-                raise ValueError(f"{box} exceeds {path} dimensions {self.image.size}")
-            tile = self.image.crop(box)
+            yield self.image
         finally:
             Image.MAX_IMAGE_PIXELS = limit
+
+    def size(self, i):
+        """Read TIFF dimensions without decoding the scan."""
+        with self._open(i) as image:
+            try:
+                return image.size
+            finally:
+                image.close()
+                self.path = self.image = None
+
+    def crop(self, i, box, reference=False):
+        with self._open(i, reference) as image:
+            if box[2] > image.width or box[3] > image.height:
+                raise ValueError(f"{box} exceeds {self.path} dimensions {image.size}")
+            tile = image.crop(box)
         if reference:
             return tile
         if "A" in tile.getbands():
