@@ -178,7 +178,7 @@ def _overlap(image, zones):
         )
 
 
-def analyze(c, output, expected=336):
+def analyze(c, output, expected=336, allow_partial=False):
     """Stream images one at a time. Return and export four DataFrames."""
     plan = selection_plan(dict(c, expected_zones=None))
     if expected and len(plan) != expected:
@@ -206,7 +206,15 @@ def analyze(c, output, expected=336):
             pairs.extend(_overlap(image, local))
         if not pending:
             break
-    if pending:
+    if allow_partial:
+        report = Path(output) / "missing_zones.csv"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        missing = [(*key, *plan[key]) for keys in pending.values() for key in keys]
+        pd.DataFrame(missing, columns=["image_id", "zone_id", "split", "visual_style"]).to_csv(
+            report, index=False
+        )
+        print(f"Matched {len(zones)} of {len(plan)} selected zones. Missing {len(missing)}. See {report}")
+    if pending and (not allow_partial or not zones):
         raise ValueError(
             f"Missing annotations for {len(pending)} images: {list(pending)[:10]}"
         )
