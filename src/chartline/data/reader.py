@@ -59,8 +59,37 @@ def read_regions(c, selected):
     return result
 
 
-def split(c, regions):
+def selection_plan(c):
+    """Keep style labels as text and enforce an image-disjoint manual split."""
+    plan, images = {}, {}
+    for row in rows(Path(c["data_dir"]) / c["selection"]):
+        i = row["image_id"].strip()
+        z = int(row["zone_id"])
+        part = (row.get("split") or "").strip()
+        style = (row.get("visual_style") or "").strip()
+        if not i or z < 0 or not style or part not in ("train", "val"):
+            raise ValueError(f"Check image_id, zone_id, visual_style and split: {row}")
+        if (i, z) in plan:
+            raise ValueError(f"Duplicate selection: {i} zone {z}")
+        if images.setdefault(i, part) != part:
+            raise ValueError(f"Image {i} occurs in both train and val")
+        plan[i, z] = part, style
+    counts = {p: sum(v[0] == p for v in plan.values()) for p in ("train", "val")}
+    expected = c.get("expected_zones")
+    if not all(counts.values()) or (expected and counts != expected):
+        raise ValueError(f"Selected zones {counts}, expected {expected or 'both splits'}")
+    return plan
+
+
+def split(c, regions, plan=None):
     keys = sorted(regions)
+    if c.get("manual_split"):
+        if plan is None:
+            plan = selection_plan(c)
+        if set(plan) != set(keys):
+            raise ValueError("Selected zones differ from loaded regions")
+        return ([k for k in keys if plan[k][0] == "train"],
+                [k for k in keys if plan[k][0] == "val"])
     if c.get("single_window_debug"):
         if len(keys) != 1 or c.get("fixed_center") is None:
             raise ValueError("Single-window debug requires one zone and a fixed center")
@@ -84,17 +113,19 @@ class Scans:
     def __init__(self, c):
         self.root = Path(c["data_dir"])
         self.path = self.image = None
+        self.paths = {}
 
     @contextmanager
     def _open(self, i, reference=False):
         name = i + (".png" if reference else ".tif")
-        path = self.root / name
+        path = self.paths.get(name, self.root / name)
         if self.path is not None and self.path.name == name:
             path = self.path
         elif not path.exists():
             path = next(self.root.rglob(name), None)
             if path is None:
                 raise FileNotFoundError(name)
+            self.paths[name] = path
         # TIFF decoding can repeat Pillow's size check during the first crop.
         limit = Image.MAX_IMAGE_PIXELS
         try:

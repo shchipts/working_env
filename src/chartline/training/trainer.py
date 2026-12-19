@@ -1,11 +1,12 @@
 import csv
 import math
+from collections import defaultdict
 
 import torch
 import yaml
 
 from ..data.dataset import Samples
-from ..data.reader import regions, split
+from ..data.reader import regions, selection_plan, split
 from ..data.sampling import windows
 from ..evaluation.validation import evaluate
 from ..models.chartline import ChartLine
@@ -24,6 +25,20 @@ def rate(c, step):
     return 3e-6 + (peak - 3e-6) * (1 + math.cos(math.pi * phase)) / 2
 
 
+def save_styles(folder, step, plan, details):
+    grouped = defaultdict(list)
+    for key, metrics in details:
+        grouped[plan[key][1]].append(metrics)
+    with (folder / "validation_by_style.csv").open("a", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        names = list(details[0][1])
+        if f.tell() == 0:
+            writer.writerow(["update", "visual_style", "windows", *names])
+        for style, rows in sorted(grouped.items()):
+            means = [sum(row[k] for row in rows) / len(rows) for k in names]
+            writer.writerow([step, style, len(rows), *means])
+
+
 def train(c, resume=False, finetune=None):
     if resume and finetune:
         raise ValueError("Choose resume or finetune")
@@ -33,8 +48,9 @@ def train(c, resume=False, finetune=None):
     if last.exists() and not resume:
         raise FileExistsError("Use resume=True or change run")
     torch.manual_seed(c["seed"])
+    plan = selection_plan(c) if c.get("manual_split") else None
     reg = regions(c)
-    train_keys, val_keys = split(c, reg)
+    train_keys, val_keys = split(c, reg, plan)
     data = Samples(c, reg)
     validation = windows(c, reg, val_keys)
     device = c["device"]
@@ -54,6 +70,8 @@ def train(c, resume=False, finetune=None):
         if resume:
             if (train_keys, val_keys) != state["split"]:
                 raise ValueError("Dataset split changed")
+            if plan != state.get("selection_plan"):
+                raise ValueError("Selection or visual styles changed")
             for k, v in state["config"].items():
                 if c.get(k) != v and k not in (
                     "max_updates",
@@ -74,6 +92,11 @@ def train(c, resume=False, finetune=None):
         writer.writerow(["image_id", "zone_id", "partition"])
         for label, keys in [("train", train_keys), ("validation", val_keys)]:
             writer.writerows((i, z, label) for i, z in keys)
+    if plan:
+        with (folder / "selection_snapshot.csv").open("w", encoding="utf-8", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["image_id", "zone_id", "split", "visual_style"])
+            writer.writerows((*k, *plan[k]) for k in sorted(plan))
     items = windows(c, reg, train_keys, epoch)
     if not items:
         raise ValueError("Empty training split")
@@ -114,8 +137,9 @@ def train(c, resume=False, finetune=None):
             print("update", step, "loss", float(sum(totals.values())), flush=True)
         if step % c["validation_interval"] and step != c["max_updates"]:
             continue
+        details = [] if plan else None
         metrics = evaluate(
-            model, data, validation, c, folder / f"validation_{step:06}.png"
+            model, data, validation, c, folder / f"validation_{step:06}.png", details
         )
         row = dict(
             update=step,
@@ -134,12 +158,15 @@ def train(c, resume=False, finetune=None):
             scaler=scaler.state_dict(),
             progress=(step, epoch, offset, best),
             split=(train_keys, val_keys),
+            selection_plan=plan,
             rng=torch.get_rng_state(),
             cuda_rng=torch.cuda.get_rng_state() if amp else None,
         )
         save(last, snapshot)
         if improved:
             save(folder / "best.pt", snapshot)
+        if plan:
+            save_styles(folder, step, plan, details)
         with (folder / "history.csv").open("a", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=row)
             if f.tell() == 0:

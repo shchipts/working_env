@@ -57,9 +57,9 @@ rate follows the update count. Changing the budget changes the cosine schedule.
 - For CUDA install the appropriate PyTorch build first and select gpu_50_zones
   or gpu_full. These profiles expect extracted files. Set data_dir to the data
   root and annotations to e.g. train_curves_b*.csv. Scans may be in subfolders.
-  Use the full selection for both profiles. A seeded holdout of roughly 15% of
-  image IDs precedes the training zone limit. Inspect split.csv for category
-  coverage. Selection is random within the training partition.
+  GPU-50 requires the manual split below. GPU full uses a seeded random
+  image split by default. To preserve the holdout, set manual_split to true
+  and assign every zone of each held-out image to val in the expanded CSV.
 - With fixed_center null, zones up to 8000 rows receive full coverage. Longer
   zones use five anchors, jittered per GPU training epoch and fixed for validation.
   Gradient accumulation uses one window at a time and flushes at epoch end.
@@ -118,3 +118,15 @@ in notebook 06. Keep the matching code archive separately. Kaggle paths
 in the saved config refer to input mounts. For Windows inference use local
 paths with experiment("cpu_debug", run="GPU-01"). Never enable
 single_window_debug for held-out training.
+
+## GPU-50 on Kaggle
+
+Run `python scripts/package_gpu01.py --gpu50` and upload
+`outputs/kaggle/chartline_gpu50.zip` as a private code dataset. Import
+`notebooks/GPU-50.ipynb` in a fresh GPU session. Attach the code, ROGII
+training data and one selected_zones.csv with image_id, zone_id (zero-based),
+visual_style (text), split (37 train and 19 val). Keep each image in one split.
+Start from scratch. Validation runs every 100 optimizer updates through 2,000.
+Download GPU-50.zip and extract under outputs/ for notebook 06.
+validation_by_style.csv averages validation windows within each style.
+For recovery attach the extracted run and set previous in the notebook.

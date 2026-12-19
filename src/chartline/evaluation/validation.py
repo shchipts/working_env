@@ -8,15 +8,18 @@ from .metrics import scores
 
 
 @torch.inference_mode()
-def evaluate(model, data, items, c, plot=None):
+def evaluate(model, data, items, c, plot=None, details=None):
     model.eval()
     totals = Counter()
     for n, item in enumerate(items):
         image, g, *_ = data[item]
         g = g.to(c["device"])
         o = model(image.to(c["device"]))
-        totals.update(scores(o, g, c))
-        totals["val_loss"] += float(sum(losses(o, g, c).values()))
+        metrics = scores(o, g, c)
+        metrics["val_loss"] = float(sum(losses(o, g, c).values()))
+        totals.update(metrics)
+        if details is not None:
+            details.append((item[0], metrics))
         if n == 0 and plot:
             diagnostic(image, g, o, c, plot)
         del o

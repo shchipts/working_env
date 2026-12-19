@@ -36,12 +36,10 @@ smoke checks. Keep competition data and experiment artifacts outside Git.
   individual tracks across about 20 visual categories. The observed minimum,
   mean and maximum counts are 1, 3 and 15 curves per zone. The observed window
   maximum is 15. Wider scans can exceed this.
-- Group by image ID before sampling. The GPU reader shuffles sorted image IDs
-  with seed 42 and holds out roughly 15% of **images**. Zone counts vary.
-  Supply the same full selection to both GPU profiles for a fixed holdout.
-  The 50-zone limit applies after splitting. The code samples randomly.
-  The intended representative 50-zone subset still needs category review or
-  an explicit training list applied after the split.
+- GPU-50 reads the manual image-disjoint split in selected_zones.csv. The 37
+  training zones and 19 validation zones have string visual_style labels for
+  diagnostics only. Preserve these validation images when expanding the pool.
+  GPU full still defaults to random splitting unless manual_split is enabled.
 - CPU debug deliberately evaluates training windows. A high score establishes
   memorization only. For GPU evaluation, report separately on thick separated
   curves with crossings, thin dense clusters, and one or two curves with rapid
@@ -178,7 +176,7 @@ flush partial batches at epoch end. Count successful optimizer updates.
 | Validation and saving interval | 25 | 100 | 250 |
 
 GPU warmup rises from a 0.00001 baseline, then cosine decay ends at
-0.000003. With 250 windows, the 50-zone run takes 32 updates per epoch.
+0.000003. With 185 windows, GPU-50 takes 24 updates per epoch.
 Short zones reduce this. Training stops at the update budget with a final
 validation. Automatic early stopping is deferred.
 
