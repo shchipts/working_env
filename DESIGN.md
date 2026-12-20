@@ -1,7 +1,6 @@
 # Wellbore curve recognition design
 
-This document records the decisions behind the implementation through commit
-`484b3bb`. Update it when a decision changes. For an individual experiment,
+This document records the decisions behind the implementation through GPU-FULL and CPU track detection. Update it when a decision changes. For an individual experiment,
 use its saved `config.yaml`, `split.csv`, history and code revision to reproduce
 the run. See the [README](README.md) for installation and notebook commands.
 
@@ -22,7 +21,7 @@ as background during detector training would teach inconsistent labels.
 | Extracted files → windows → masks | Implemented. Wrap handling is provisional. |
 | Window → individual masks, scores and features | Implemented. Synthetic CPU checks include a 1,600 × 450 forward/backward pass, resumption and export. |
 | Windows → complete zone | Overlapping prediction files are available. Identity matching and polyline reconstruction remain open. |
-| Entire scan → tracks → selected curves → submission | Planned. Window metrics are available. End-to-end scoring remains open. |
+| Entire scan → tracks → selected curves → submission | CPU track detection implemented. Selection and submission planned. Window metrics are available. End-to-end scoring remains open. |
 
 The initial environment is Windows, Python 3.12.3 and 16 GB RAM. GPU targets
 are Kaggle and Colab Pro. Keep reusable logic in [the package](src/chartline/)
@@ -107,7 +106,7 @@ long logs motivates a bounded number of training windows per zone.
 | Up to 8,000 rows without a fixed center | Cover the zone with evenly spaced starts including both ends. |
 | Longer zones, GPU training | Five centers at 5%, 25%, 50%, 75%, 95%. Uniform deviations in percentage points of ±2, ±12, ±12, ±12, ±2. |
 | Sampled validation | Same anchors with no jitter. |
-| Complete zone inference | Stride 1,200 with 400 rows of overlap. Shift the final window to end exactly at the boundary, increasing overlap if needed. |
+| Legacy notebook 05 zone inference | Stride 1,200 with 400 rows of overlap. Shift the final window to end exactly at the boundary, increasing overlap if needed. |
 
 Clamp windows to the zone. Training enforces at least half a window between
 long-zone starts. Randomize with seed plus epoch. Small outer deviations
@@ -315,19 +314,56 @@ against candidate recall, duplicates and processing cost. Keep confidence
 as a feature. A downstream classifier can reject extra proposals but cannot
 recover a curve that was discarded or separate a merged mask on its own.
 
-Planned steps follow in dependency order.
+### Track detection and geometry evaluation
 
-1. **Track detection.** Start with blank columns, ink density, line continuity,
-   grid periodicity and texture across neighboring windows. Favor coverage.
-   Compare against original zones and annotated curve recall. Use overlapping
-   horizontal crops where layout is uncertain. Whole-image windows can exceed
-   query capacity and include unfamiliar photos and tables.
-2. **Reconstruction.** Match instances across the 400-row overlap using mask
-   agreement, trajectory, direction, appearance and optionally embeddings.
-   Query indices are local. Deduplicate overlapping zones, recover centerlines
-   in source coordinates and keep disconnected pieces together. Preserve short
-   fragments until stitching. Aim for 1–2 px localization and test simplification
-   around 0.5–1 px.
+The [CPU detector](src/chartline/tracks/) uses the printed grid observed
+throughout the inspected collection. Long horizontal strokes can identify
+borderless tracks. It measures ink, vertical ruling, horizontal endpoints
+and local grid spacing in 1,600-row bands every 800 rows. Dynamic programming
+selects plausible cuts within each grid span. Compare neighboring bands by
+horizontal intersection over union, allow short interruptions, then use
+median boundaries with 8 px margins. Three supporting bands normally make
+a persistent track. Weak candidates, alternative splits or merges and 900 px
+fallback crops with 150 px overlap are secondary. Confidence is heuristic.
+
+A chart can contain several inference tracks. Tracks can start or terminate
+independently. Section counts coalesce nearby band transitions for layout
+features only. Raw crops may overlap around changes. Section ID and horizontal
+rank use the longest local interval for each track. Retain image geometry,
+color, texture and content proxies, counts, coverage and detection confidence.
+Lithology strips, text and fill statistics are approximate. Track classifier
+inputs include color, relative layout, confidence and candidate status.
+Keep coordinates and compute ratios for operations. Original zones are
+unavailable at test time and must stay out of classifier features.
+
+The [evaluation](src/chartline/tracks/evaluation.py) samples original straight
+segments at 1 px arc-length intervals, splits on nulls, clips to rectangle
+unions and drops runs with fewer than 50 samples before windowing. It does
+not infer wraps for scoring. Verify clipping and gap semantics with the
+official kernel. For each curve in each source-aligned window, coverage uses
+the union of crops and containment uses the best single crop. Report the
+fraction contained at 95%, missed below 50%, and fragmented with at least
+98% coverage but under 95% containment. Average curves within windows, then
+windows within wells, then wells. Capacity flags use over 20 annotated
+curves in any one crop per window. Missing annotations can hide saturation.
+Initial goals are 99% mean coverage, 98% contained, at most 0.5% missed,
+1% fragmented and zero fully missed annotated wells. Inspect merged tracks
+visually because a full-width crop can score perfectly on containment.
+
+### Next stages
+
+1. **Inference.** GPU-FULL best at update 5,700 scored 0.6503 instance Dice
+   on 347 validation windows. Begin with that checkpoint. Compare original
+   zone crops with primary and combined detected crops on identical depths.
+   Intersect each track with source rows [1600k, 1600(k+1)) without vertical
+   overlap. Measure geometric candidate recall and cost. Current notebook
+   05 still uses the earlier overlapping zone scheme.
+2. **Reconstruction.** Preserve identities inside each scoring window.
+   Deduplicate overlapping proposals and extract source-pixel centerlines.
+   Associate neighboring pieces within each track using color, dash style,
+   thickness and endpoint continuity, allowing unmatched pieces and null
+   gaps. Do this before classification to aggregate appearance and reduce
+   the risk of exceeding 300 curves per well. Query IDs are local.
 3. **Official evaluation.** Verify against competition metric.py and its
    native kernel. The supplied description specifies 1 px arc-length resampling,
    evaluation-zone clipping, dropping pieces under 50 px, precision and recall
@@ -343,8 +379,8 @@ Planned steps follow in dependency order.
 5. **Selection.** Train a binary GradientBoosting model per candidate using
    inference-available features. Ground truth supplies labels only. Match in
    valid zones using official geometry. Negatives include artifacts and genuine
-   unselected curves. Outside-zone labels are unknown. Start with original
-   zones and later reproduce automatic track extraction during training.
+   unselected curves. Outside-zone labels are unknown. Use automatic tracks for fitting and inference. Exclude training tracks
+   outside original zones and label eligible portions only.
 
 ### Classifier feature design
 
@@ -361,7 +397,7 @@ assignment even when a zone contains multiple tracks.
   line styles across candidate curves. Deduplicate repeated proposals first.
 - Add the four agreed relative features within each track, `median_x_rank`,
   `frequency_rank`, `nearest_curve_distance` and `overlap_with_other_curves`.
-  Combine these with image, zone, geometry and exported neural features.
+  Combine these with image, relative track layout, curve geometry and neural features.
   Define ranking ties, missing neighbors and aggregation across windows
   during implementation. Compute the same features at training and inference.
 

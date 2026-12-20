@@ -162,3 +162,39 @@ and point notebook 09 at outputs/GPU-FULL. Keep best.pt for inference,
 last.pt for recovery and the full folder for history. Resumable milestone
 files checkpoint_002000.pt through checkpoint_008000.pt are kept every
 2,000 updates reached. For milestone inference use the filename stem as which.
+
+## Track detection on CPU
+
+Open [10_track_detection](notebooks/10_track_detection.ipynb) and then
+[11_track_evaluation](notebooks/11_track_evaluation.ipynb). No model weights
+or GPU are needed. Both notebooks share [track_detection.yaml](configs/track_detection.yaml).
+Use the same mode, IDs and data paths in both. The initial debug IDs are
+`2b4bdd31` and `2b0426c9`. Set `scans=Path(r'D:\logs\train_images_b02.zip')`
+or supply a folder containing the extracted scans. The default checks
+`data/train_images_b02.zip` first and otherwise searches under `data/`.
+Allow temporary disk space for one TIFF. Pillow can decode the full scan.
+
+- Use batch 2 `data/train_curves.csv` with the original id, zone and curves columns.
+- Use `data/selected_zones.csv` with image_id, zone_id and visual_style for
+  reviewed subsets. Use the original 336 rows to include all surveyed styles.
+  To keep GPU-FULL inputs separate, set `selection='reviewed_zones.csv'` in
+  both notebooks. No split column, PNGs or zones.csv are required.
+- `debug` uses explicit IDs, `selected` runs each reviewed image once and
+  `full` uses all image IDs from the annotation file. Each mode processes
+  the whole image. The detector itself takes only a PIL scan and settings.
+  Original rectangles enter mapping and evaluation after detection.
+
+Notebook 10 caches completed images in `outputs/track_detection/<mode>/cache/`.
+Rerun after interruption. Set resume=False when detector code changes.
+The final tables are image_features.csv, tracks.csv and track_zone_mapping.csv.
+Track IDs are local to an image. Rectangles have exclusive right and bottom
+edges. To inspect the layout transition on 2b4bdd31 use y_start=97600 and
+height=3200. Set save=True for a PNG under visualizations/<image_id>/.
+
+Notebook 11 writes summary, by_image, by_style, by_curve and failures CSVs
+under evaluation/. Review the lowest containment examples first. Compare
+primary crops with combined primary and secondary crops. The all scope uses
+all evaluation rectangles on processed images, including unreviewed zones.
+Selected uses their reviewed subset. Overlapping rectangles count once per
+scope. Geometric checks approximate the competition clipping rules and cannot
+measure curve separation or score predictions. See [DESIGN.md](DESIGN.md).

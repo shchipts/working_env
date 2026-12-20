@@ -1,0 +1,17 @@
+data_dir: data
+annotations: train_curves.csv
+selection: selected_zones.csv
+scans: null  # Defaults to data/train_images_b02.zip if present, otherwise data/
+output_dir: outputs/track_detection
+mode: debug
+image_ids: ['2b4bdd31', '2b0426c9']
+band_height: 1600
+stride: 800
+min_width: 150
+preferred_width: 1200
+min_height: 800
+margin: 8
+persistence: 3
+alternatives: true
+fallback_width: 900
+fallback_overlap: 150
