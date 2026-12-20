@@ -1,4 +1,4 @@
-"""One monotone source-pixel trajectory per retained ChartLine query."""
+"""Trace multiple monotone source-pixel trajectories per ChartLine query."""
 
 import numpy as np
 
@@ -119,12 +119,16 @@ def _turns(y, l, r, x):
     return np.concatenate(parts)
 
 
-def polyline(mask, origin=(0, 0), *, threshold=0.5, max_gap=12, epsilon=1.0):
-    """Return integer points separated by None. Empty if no scorable part."""
+def trajectories(
+    mask, origin=(0, 0), *, max_paths=3, threshold=0.5, max_gap=12, epsilon=1.0
+):
+    """Yield integer paths with None separators, strongest first."""
     if not 0 < threshold <= 1 or max_gap < 0 or epsilon < 0:
         raise ValueError("Invalid reconstruction settings")
+    if not 1 <= max_paths <= 3:
+        raise ValueError("max_paths must be 1 to 3")
     if not mask.size or mask.max() < threshold:
-        return []
+        return
     y, l, r, x, p = _runs(mask, threshold)
     # A weaker branch can occupy the blank rows between dashes. Suppress
     # it only when bracketed by nearby, aligned high-confidence centers.
@@ -135,6 +139,7 @@ def polyline(mask, origin=(0, 0), *, threshold=0.5, max_gap=12, epsilon=1.0):
         after = strong[np.minimum(j, len(strong) - 1)]
         skip = (
             (p < 0.9)
+            & (np.bincount(y)[y] == 1)
             & (y[before] < y)
             & (y[after] > y)
             & (y[after] - y[before] <= max_gap + 1)
@@ -142,14 +147,38 @@ def polyline(mask, origin=(0, 0), *, threshold=0.5, max_gap=12, epsilon=1.0):
             & (np.abs(x - x[before]) > 16)
         )
         y, l, r, x, p = (v[~skip] for v in (y, l, r, x, p))
-    ids = _path(y, x, p, max_gap)
-    y, l, r, x = (v[ids] for v in (y, l, r, x))
+    runs = y, l, r, x, p
+    for branch in range(max_paths):
+        y, l, r, x, p = runs
+        if not len(y) or (branch and len(np.unique(y)) < 32):
+            break
+        ids = _path(y, x, p, max_gap)
+        selected = tuple(v[ids] for v in runs)
+        points = _trace(selected, origin, mask.shape[1], max_gap, epsilon)
+        if points:
+            yield points
+        # Remove whole selected runs rather than erasing a fixed-radius tube.
+        # This preserves close, distinct parallel strokes and the original masks.
+        if len(ids) == len(y) or branch + 1 == max_paths:
+            break
+        keep = np.ones(len(y), bool)
+        keep[ids] = False
+        runs = tuple(v[keep] for v in runs)
+
+
+def polyline(mask, origin=(0, 0), **options):
+    """Single-path compatibility interface."""
+    return next(trajectories(mask, origin, max_paths=1, **options), [])
+
+
+def _trace(selected, origin, width, max_gap, epsilon):
+    y, l, r, x, _ = selected
     dy = np.diff(y)
     # Measure unsupported horizontal distance, allowing connected steep strokes.
     dx = np.maximum(l[1:] - r[:-1], l[:-1] - r[1:])
     cuts = (
         np.flatnonzero(
-            (dy > max_gap + 1) | (dx > np.minimum(12 + 3 * dy, mask.shape[1] * 0.45))
+            (dy > max_gap + 1) | (dx > np.minimum(12 + 3 * dy, width * 0.45))
         )
         + 1
     )
@@ -176,14 +205,14 @@ def reconstruct(prediction, **options):
     """mask_index links candidates to masks, embeddings and pooled features."""
     l, t, _, _ = prediction["bbox"]
     for j, mask in enumerate(prediction["masks"]):
-        points = polyline(mask, (l, t), **options)
-        if points:
+        for branch, points in enumerate(trajectories(mask, (l, t), **options)):
             yield {
                 "image_id": prediction["image_id"],
                 "track_id": prediction["track_id"],
                 "y_start": prediction["y_start"],
                 "query_id": int(prediction["query_ids"][j]),
                 "mask_index": j,
+                "branch": branch,
                 "existence": float(prediction["existence"][j]),
                 "points": points,
             }
