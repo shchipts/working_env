@@ -33,7 +33,7 @@ def _unique(cost):
             yield i, j
 
 
-def smooth(candidates, scores):
+def matched_chains(candidates):
     """CB-13. Only mutual one-to-one matches form chains. Keep geometry intact."""
     groups = defaultdict(list)
     for i, c in enumerate(candidates):
@@ -57,14 +57,20 @@ def smooth(candidates, scores):
         for i, j in _unique(cost):
             if reverse.get(j) == i:
                 links[left[i]] = right[j]
-    adjusted = np.array(scores, dtype=float, copy=True)
     for start in links.keys() - set(links.values()):
         chain = [start]
         while chain[-1] in links:
             chain.append(links[chain[-1]])
         if len(chain) >= 3:
-            p = adjusted[chain]
-            adjusted[chain] = 0.5 * (p + np.median(p))
+            yield chain
+
+
+def smooth(candidates, scores):
+    """Standard CB-13 median smoothing."""
+    adjusted = np.array(scores, dtype=float, copy=True)
+    for chain in matched_chains(candidates):
+        p = adjusted[chain]
+        adjusted[chain] = 0.5 * (p + np.median(p))
     return adjusted
 
 
