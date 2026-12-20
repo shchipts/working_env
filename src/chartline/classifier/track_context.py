@@ -118,7 +118,7 @@ def prepare(outputs, run, part, ids):
         log = audit[audit.image_id == i].sort_values("candidate_index")
         if (
             well["image_id"] != i
-            or well["spec"]["sample"]
+            or well["spec"]["sample"] != (part == "train")
             or well["spec"]["run"] != run
             or log.candidate_index.tolist() != list(range(len(raw)))
             or any(
