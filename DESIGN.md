@@ -45,12 +45,26 @@ smoke checks. Keep competition data and experiment artifacts outside Git.
   memorization only. For GPU evaluation, report separately on thick separated
   curves with crossings, thin dense clusters, and one or two curves with rapid
   oscillations. Inspect merging, fragmentation, identity switches and missed peaks.
-- The classifier plan uses original batches 1–11 for fitting and batch 12 for
-  validation. This is separate from the detector split. Before claiming an
-  independent end-to-end batch 12 score, exclude those wells from detector
-  fitting too. The current reader does not enforce batch exclusion. Use
-  out-of-fold predictions or exclude detector training wells from classifier
-  fitting to avoid leakage.
+- Use batch 2 alone for classifier fitting and local validation. Proposed
+  split: hold out entire image IDs before generating classifier rows. For
+  independent validation, exclude every GPU-FULL training and checkpoint
+  selection image from the holdout. Prefer detector-unseen images for fitting
+  too. Check remaining well and positive counts before choosing a fraction.
+  Report detector-seen diagnostics separately. Keep every window of each
+  image together. Fit thresholds on development wells only.
+
+### Storage and deployment
+
+Local free space is 30 GB. Stream one well and one inference window at a
+time. Keep the existing TIFF ZIP, compact simplified source-coordinate
+polylines and per-candidate features. Release dense masks after reconstruction
+and pooling. Save only selected diagnostic masks. Estimate total bytes from
+a pilot before exporting the batch. Reserve space for temporary TIFFs.
+Run final competition test inference entirely on Kaggle. Attach frozen
+GPU-FULL best.pt, classifier, feature schema, thresholds and matching code.
+Read test TIFFs and sample_submission.csv without using evaluation zones.
+Stream one row per sample ID to submission.csv, validate the competition
+limits and package that single CSV as submission.csv.zip.
 
 ## Preprocessing and geometry
 
@@ -358,19 +372,28 @@ visually because a full-width crop can score perfectly on containment.
    Intersect each track with source rows [1600k, 1600(k+1)) without vertical
    overlap. Measure geometric candidate recall and cost. Current notebook
    05 still uses the earlier overlapping zone scheme.
-2. **Reconstruction.** Preserve identities inside each scoring window.
+2. **Hybrid reconstruction (planned).** Use probability-weighted centers
+   on unambiguous rows. Trace skeleton branches on complex stretches and
+   use dynamic programming to choose paths using mask confidence and
+   continuity. Preserve horizontal excursions and use nulls for real gaps.
+   Preserve identities inside each scoring window.
    Deduplicate overlapping proposals and extract source-pixel centerlines.
    Associate neighboring pieces within each track using color, dash style,
    thickness and endpoint continuity, allowing unmatched pieces and null
    gaps. Do this before classification to aggregate appearance and reduce
    the risk of exceeding 300 curves per well. Query IDs are local.
-3. **Official evaluation.** Verify against competition metric.py and its
-   native kernel. The supplied description specifies 1 px arc-length resampling,
-   evaluation-zone clipping, dropping pieces under 50 px, precision and recall
-   within 4 px and one-to-one matches at F ≥ 0.5. Score each eligible 1,600-row
-   window as sum of matched F divided by matches plus half of misses and
-   spurious predictions. Average eligible windows then wells. Confirm gap and
-   wrap behavior before submission. The checkpoint score is only a proxy.
+3. **Official evaluation.** Use [metric.py](configs/metric.py) with
+   score_per_well(..., "id", details=True, chunk=1600, weighted=False).
+   score_well alone defaults to whole-well matching. Resample each part at
+   unit arc length including its endpoint. Clip to the union of rectangles
+   intersected with each aligned window, using inclusive bounds. Discard
+   each contiguous run below 50 samples here, then pool surviving parts
+   of one curve ID. Nulls prevent bridges but preserve identity. Coordinate
+   jumps without nulls draw straight segments. Maximize total F (4 px
+   tolerance) before filtering assigned pairs at F ≥ 0.5. Average eligible
+   windows equally within wells, then eligible wells equally. Notebook 11
+   uses a pre-window length filter and half-open bounds for geometric
+   diagnostics. Its output and checkpoint Dice are proxies for Curve-PQ.
 4. **Quality and features.** Flag annotation mismatches using overlays and
    distance coverage. Measure scan and region dimensions, layout, color,
    grids, photos and textures. Estimate curve color, style, thickness, length,
@@ -384,6 +407,8 @@ visually because a full-width crop can score perfectly on containment.
 
 ### Classifier feature design
 
+Use only the number of structurally independent tracks among track-count
+features. Candidate, rectangle and inference window counts are diagnostics.
 Use image and track context to capture visual style implicitly. Manual
 `visual_style` supports sampling and diagnostics only. No explicit style
 classifier is planned. Keep original evaluation zones for clipping and label
