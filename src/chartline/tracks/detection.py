@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from time import perf_counter
+from time import perf_counter, sleep
 
 import numpy as np
 import pandas as pd
@@ -96,13 +96,28 @@ def mapping(tracks, zones):
                 }
 
 
+def _scan_plan(c):
+    """Close the CSV before processing scans, retaining only IDs and zone data."""
+    for attempt in range(3):
+        try:
+            return [(i, {"zone": row["zone"]}) for i, row in records(c)]
+        except PermissionError as exc:
+            if attempt == 2:
+                path = exc.filename or c["annotations"]
+                raise PermissionError(
+                    f"Cannot read {path}. Check CSV access and close any application "
+                    "locking the file, then rerun process(c, resume=True)."
+                ) from exc
+            sleep(attempt + 1)
+
+
 def process(c, resume=True):
     out = c["output_dir"]
     cache = out / "cache"
     cache.mkdir(parents=True, exist_ok=True)
     files = index(c["scans"])
     tables = {"image_features": [], "tracks": [], "track_zone_mapping": []}
-    for n, (i, row) in enumerate(records(c), 1):
+    for n, (i, row) in enumerate(_scan_plan(c), 1):
         if i not in files:
             raise FileNotFoundError(f"{i}.tif under {c['scans']}")
         start = perf_counter()
