@@ -62,11 +62,16 @@ def generate(
     amp=True,
     secondary="fallback",
     previous=None,
+    sample=None,
 ):
     """Use a unique run_id per checkpoint/data version. annotations maps IDs to zone rows.
     saved maps IDs to (image features, track records). Test needs neither input.
     """
     from .tracks import plan
+
+    # Zone eligibility and vertical sampling are independent for evaluation.
+    if sample is None:
+        sample = annotations is not None
 
     if workers < 1 or detectors < 1 or len(ids) != len(set(ids)):
         raise ValueError("Use positive worker counts and unique IDs")
@@ -75,7 +80,7 @@ def generate(
     spec = {
         "version": 1,
         "run": run_id,
-        "sample": annotations is not None,
+        "sample": sample,
         "saved": saved is not None,
         "secondary": secondary,
         "threshold": threshold,
@@ -137,7 +142,7 @@ def generate(
                 jobs = plan(
                     tracks,
                     zones=zones,
-                    sample=annotations is not None,
+                    sample=sample,
                     secondary=secondary,
                 )
                 candidates = list(
