@@ -6,7 +6,7 @@ from time import perf_counter
 
 import numpy as np
 import pandas as pd
-from catboost import CatBoostClassifier, Pool
+from catboost import CatBoostClassifier, CatBoostRegressor, Pool
 from sklearn.metrics import precision_recall_fscore_support, roc_auc_score
 
 from configs import metric
@@ -56,7 +56,7 @@ def weights(frame):
 
 def fit(train, val, fields, name, out, iterations=None):
     start = perf_counter()
-    sizes = {"CB-1": 227, "CB-2": 67, "CB-8": 227}
+    sizes = {"CB-1": 227, "CB-2": 67, "CB-8": 227, "CB-18": 227}
     if name == "CB-17":
         from .track_context import EXTRA
 
@@ -72,13 +72,19 @@ def fit(train, val, fields, name, out, iterations=None):
         raise ValueError("Feature mismatch")
     folder = out / name
     folder.mkdir(exist_ok=True, parents=True)
-    model = CatBoostClassifier(
+    regression = name == "CB-18"
+    loss = "RMSE" if regression else "Logloss"
+    target = "assigned_f" if regression else "label"
+    if target in fields:
+        raise ValueError("Target leakage")
+    estimator = CatBoostRegressor if regression else CatBoostClassifier
+    model = estimator(
         iterations=iterations
         if iterations is not None
         else (250 if name == "CB-8" else 500),
         depth=4 if name == "CB-8" else 6,
         learning_rate=0.05,
-        loss_function="Logloss",
+        loss_function=loss,
         random_seed=42,
         task_type="CPU",
         allow_writing_files=False,
@@ -86,7 +92,7 @@ def fit(train, val, fields, name, out, iterations=None):
     )
 
     def pool(df):
-        return Pool(df[fields], label=df.label, weight=weights(df))
+        return Pool(df[fields], label=df[target], weight=weights(df))
 
     model.fit(
         pool(train), eval_set=pool(val), early_stopping_rounds=50, use_best_model=True
@@ -94,7 +100,7 @@ def fit(train, val, fields, name, out, iterations=None):
     seconds = perf_counter() - start
     model.save_model(str(folder / "model.cbm"))
     (folder / "features.json").write_text(json.dumps(fields))
-    hist = pd.DataFrame({k: v["Logloss"] for k, v in model.get_evals_result().items()})
+    hist = pd.DataFrame({k: v[loss] for k, v in model.get_evals_result().items()})
     hist.index += 1
     hist.to_csv(folder / "history.csv", index_label="iteration")
     importance = pd.Series(model.feature_importances_, index=fields).sort_values(
