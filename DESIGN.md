@@ -424,8 +424,18 @@ assignment even when a zone contains multiple tracks.
 - Add the four agreed relative features within each track, `median_x_rank`,
   `frequency_rank`, `nearest_curve_distance` and `overlap_with_other_curves`.
   Combine these with image, relative track layout, curve geometry and neural features.
-  Define ranking ties, missing neighbors and aggregation across windows
-  during implementation. Compute the same features at training and inference.
+  Notebook 12 computes composition per track window before classification.
+  Use one-based average ranks for ties. Distance is the median nearest
+  horizontal separation on shared rows (-1 without neighbors). Overlap
+  is the fraction of candidate rows within 4 px of another curve.
+  Count same-color proposals within 1 px on at least 95% of their union
+  of rows once for context. Retain all candidates for later selection.
+  Use peak simultaneous primary tracks as a proxy for independent tracks.
+  Frequency estimates cycles per 1600 rows from extrema. Estimate spectral
+  periodicity on the longest continuous piece. Appearance uses normal
+  profiles within 5 px, visible ink duty and median ink run lengths.
+  Style flags are heuristics. Keep IDs and coordinates outside feature rows.
+  With saved tracks, load image_features.csv from the same directory.
 
 ## Deferred experiments
 
