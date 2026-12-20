@@ -54,20 +54,25 @@ def weights(frame):
     return w / w.mean()
 
 
-def fit(train, val, fields, name, out, iterations=500):
+def fit(train, val, fields, name, out, iterations=None):
     start = perf_counter()
-    if name not in ("CB-1", "CB-2"):
+    if name not in ("CB-1", "CB-2", "CB-8"):
         raise ValueError(name)
     fields = [
-        f for f in fields if name == "CB-1" or not f.startswith(("query_", "pooled_"))
+        f for f in fields if name != "CB-2" or not f.startswith(("query_", "pooled_"))
     ]
-    if len(fields) != {"CB-1": 227, "CB-2": 67}[name] or "branch" not in fields:
+    if (
+        len(fields) != {"CB-1": 227, "CB-2": 67, "CB-8": 227}[name]
+        or "branch" not in fields
+    ):
         raise ValueError("Feature mismatch")
     folder = out / name
     folder.mkdir(exist_ok=True, parents=True)
     model = CatBoostClassifier(
-        iterations=iterations,
-        depth=6,
+        iterations=iterations
+        if iterations is not None
+        else (250 if name == "CB-8" else 500),
+        depth=4 if name == "CB-8" else 6,
         learning_rate=0.05,
         loss_function="Logloss",
         random_seed=42,
@@ -151,10 +156,14 @@ def assemble(candidates, scores, threshold):
     return slots
 
 
-def evaluate(base, run, part, ids, models, out, thresholds=None):
+def evaluate(
+    base, run, part, ids, models, out, thresholds=None, *, validation_suite=None
+):
     """Run the published scorer for each threshold. Never freeze label assignments."""
     start = perf_counter()
-    outputs = base if (base / "b02_classifier_split.csv").is_file() else base / "outputs"
+    outputs = (
+        base if (base / "b02_classifier_split.csv").is_file() else base / "outputs"
+    )
     data = base if outputs == base else base / "data"
     folder = outputs / "train_candidates" / run / part
     audit = pd.read_csv(
@@ -166,6 +175,10 @@ def evaluate(base, run, part, ids, models, out, thresholds=None):
         grids = {name: [value] for name, value in thresholds.items()}
     if part == "holdout" and (thresholds is None or len(grids) != 1):
         raise ValueError("Use one frozen model and threshold for holdout")
+    if validation_suite is not None:
+        if part != "val" or thresholds is not None:
+            raise ValueError("Experiment sweep requires validation only")
+        grids, predict_suite = validation_suite
     results = []
     pending = set(ids)
     for row in rows(data / "train_curves.csv"):
@@ -195,12 +208,19 @@ def evaluate(base, run, part, ids, models, out, thresholds=None):
                 candidates.append(c)
         truth = pd.DataFrame([{"id": i, "zone": row["zone"], "curves": row["curves"]}])
         cache = {}
+        predictions = (
+            predict_suite(i, candidates) if validation_suite is not None else {}
+        )
         for name, grid in grids.items():
             scores = (
-                probabilities(models[name], candidates)
+                predictions[name]
+                if validation_suite is not None
+                else probabilities(models[name], candidates)
                 if name in models
                 else np.array([c["existence"] for c in candidates])
             )
+            if scores.shape != (len(candidates),) or not np.isfinite(scores).all():
+                raise ValueError(f"Invalid probabilities for {name} on {i}")
             for t in grid:
                 # The same selected set can be reused within one model.
                 key = (name, (scores >= t).tobytes())
