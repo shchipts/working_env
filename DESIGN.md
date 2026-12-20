@@ -1,17 +1,17 @@
 # Wellbore curve recognition design
 
-This document records the decisions behind the implementation through GPU-FULL and CPU track detection. Update it when a decision changes. For an individual experiment,
+This document records the decisions behind the implementation through the Kaggle ensemble submissions. Update it when a decision changes. For an individual experiment,
 use its saved `config.yaml`, `split.csv`, history and code revision to reproduce
 the run. See the [README](README.md) for installation and notebook commands.
 
-**Core invariant:** one annotated curve keeps one identity across intersections,
+**Training invariant.** one annotated curve keeps one identity across intersections,
 gaps, wraps, windows and overlapping zones. Its mask can have disconnected
 parts. Two different curves may occupy the same pixel.
 
 ## Scope and evidence
 
 The detector learns to trace all curves in manually selected, fully annotated
-tracks. A later GradientBoosting classifier will estimate which detected curves
+tracks. A downstream CatBoost classifier estimates which detected curves
 would be annotated in the wider dataset. A real curve can be absent from the
 annotations there, even inside an evaluation zone. Treating every such pixel
 as background during detector training would teach inconsistent labels.
@@ -20,8 +20,8 @@ as background during detector training would teach inconsistent labels.
 |---|---|
 | Extracted files → windows → masks | Implemented. Wrap handling is provisional. |
 | Window → individual masks, scores and features | Implemented. Synthetic CPU checks include a 1,600 × 450 forward/backward pass, resumption and export. |
-| Windows → complete zone | Overlapping prediction files are available. Identity matching and polyline reconstruction remain open. |
-| Entire scan → tracks → selected curves → submission | CPU track detection implemented. Selection and submission planned. Window metrics are available. End-to-end scoring remains open. |
+| Windows → complete zone | Overlapping prediction files are available. Submission reconstruction uses aligned scoring windows. |
+| Entire scan → tracks → selected curves → submission | Implemented and scored with Curve-PQ. |
 
 The initial environment is Windows, Python 3.12.3 and 16 GB RAM. GPU targets
 are Kaggle and Colab Pro. Keep reusable logic in [the package](src/chartline/)
@@ -319,7 +319,7 @@ Notebook 05 [exports](src/chartline/inference/predictor.py) one NPZ per
 window with source bounds, semantic and individual probabilities, existence,
 query embeddings and mask-weighted pixel feature means and standard deviations.
 Pooling keeps pixels above the configured threshold. The 128 query values,
-32 means, 32 standard deviations and one confidence give 193 candidate features.
+32 means, 32 standard deviations and one confidence give 193 diagnostic values. The classifier omits pooled standard deviations.
 Pooling discards spatial order. Validate feature stability across windows.
 
 The NPZ retains all 20 queries. The 0.5 existence cutoff is a validation
@@ -345,8 +345,7 @@ independently. Section counts coalesce nearby band transitions for layout
 features only. Raw crops may overlap around changes. Section ID and horizontal
 rank use the longest local interval for each track. Retain image geometry,
 color, texture and content proxies, counts, coverage and detection confidence.
-Lithology strips, text and fill statistics are approximate. Track classifier
-inputs include color, relative layout, confidence and candidate status.
+Lithology strips, text and fill statistics are approximate. The classifier uses the feature subset listed below.
 Keep coordinates and compute ratios for operations. Original zones are
 unavailable at test time and must stay out of classifier features.
 
@@ -364,85 +363,147 @@ Initial goals are 99% mean coverage, 98% contained, at most 0.5% missed,
 1% fragmented and zero fully missed annotated wells. Inspect merged tracks
 visually because a full-width crop can score perfectly on containment.
 
-### Next stages
+### From masks to candidates
 
-1. **Inference.** GPU-FULL best at update 5,700 scored 0.6503 instance Dice
-   on 347 validation windows. Begin with that checkpoint. Compare original
-   zone crops with primary and combined detected crops on identical depths.
-   Intersect each track with source rows [1600k, 1600(k+1)) without vertical
-   overlap. Measure geometric candidate recall and cost. Current notebook
-   05 still uses the earlier overlapping zone scheme.
-2. **Hybrid reconstruction (planned).** Use probability-weighted centers
-   on unambiguous rows. Trace skeleton branches on complex stretches and
-   use dynamic programming to choose paths using mask confidence and
-   continuity. Preserve horizontal excursions and use nulls for real gaps.
-   Preserve identities inside each scoring window.
-   Deduplicate overlapping proposals and extract source-pixel centerlines.
-   Associate neighboring pieces within each track using color, dash style,
-   thickness and endpoint continuity, allowing unmatched pieces and null
-   gaps. Do this before classification to aggregate appearance and reduce
-   the risk of exceeding 300 curves per well. Validate at most 5 million
-   points per well, coordinates up to 1,000,000 and length at most 2,000,000
-   px per curve. Restrict IDs to sample_submission.csv. Query IDs are local.
-3. **Official evaluation.** Use [metric.py](configs/metric.py) with
-   score_per_well(..., "id", details=True, chunk=1600, weighted=False).
-   score_well alone defaults to whole-well matching. Resample each part at
-   unit arc length including its endpoint. Clip to the union of rectangles
-   intersected with each aligned window, using inclusive bounds. Discard
-   each contiguous run below 50 samples here, then pool surviving parts
-   of one curve ID. Nulls prevent bridges but preserve identity. Coordinate
-   jumps without nulls draw straight segments. Maximize total F (4 px
-   tolerance) before filtering assigned pairs at F ≥ 0.5. Average eligible
-   windows equally within wells, then eligible wells equally. Notebook 11
-   uses inclusive scoring bounds and half-open TIFF crop bounds. Its output and checkpoint Dice are proxies for Curve-PQ.
-4. **Quality and features.** Flag annotation mismatches using overlays and
-   distance coverage. Measure scan and region dimensions, layout, color,
-   grids, photos and textures. Estimate curve color, style, thickness, length,
-   amplitude, frequency, periodicity, gaps and neighbors. Exclude artificial
-   wrap transitions from appearance and oscillation estimates.
-5. **Selection.** Train a binary GradientBoosting model per candidate using
-   inference-available features. Ground truth supplies labels only. Match in
-   valid zones using official geometry. Negatives include artifacts and genuine
-   unselected curves. Outside-zone labels are unknown. Use automatic tracks for fitting and inference. Exclude training tracks
-   outside original zones and label eligible portions only.
+GPU-FULL best at update 5,700 scored 0.6503 instance Dice on 347 validation
+windows. This measures masks. The competition evaluates selected polylines.
 
-### Classifier feature design
+1. Notebooks 13 (Kaggle test) and 14 (Colab batch 2) use detected tracks and
+   source-aligned windows of 1,600 rows. The test run uses secondary tracks
+   as fallback and a permissive existence threshold of 0.10. Query IDs are
+   local to a forward pass.
+2. [Reconstruction](src/chartline/inference/reconstruction.py) finds horizontal
+   mask runs, selects paths by dynamic programming and preserves horizontal
+   turns. It can extract up to three paths per query. A null separates
+   disconnected pieces. Cache source-pixel points, metadata and features
+   per well so classifier experiments can reuse the same proposals.
+3. [Deduplication](src/chartline/classifier/dedup.py) compares proposals within
+   a well and window across tracks. Rank by existence, mask confidence,
+   semantic confidence and continuity with weights 0.4, 0.3, 0.2 and 0.1.
+   Suppression requires compatible stroke styles, RGB distance at most 45
+   and at least 90% of samples within 2 px in **both** directions. A solid
+   and a dashed curve may coincide for long stretches. Keep distinct known
+   styles and avoid additional suppression based on partial overlap.
 
-Use only the number of structurally independent tracks among track-count
-features. Candidate, rectangle and inference window counts are diagnostics.
-Use image and track context to capture visual style implicitly. Manual
-`visual_style` supports sampling and diagnostics only. No explicit style
-classifier is planned. Keep original evaluation zones for clipping and label
-assignment even when a zone contains multiple tracks.
+### Classifier feature groups
 
-- Measure color, stroke thickness and solid, dashed or dotted appearance
-  from original RGB pixels along each candidate. The continuous supervision
-  mask bridges dashes and uses a fixed stroke width, so it loses these cues.
-- Describe the composition of the whole track before annotation selection.
-  Include candidate count and the distribution of colors, thicknesses and
-  line styles across candidate curves. Deduplicate repeated proposals first.
-- Add the four agreed relative features within each track, `median_x_rank`,
-  `frequency_rank`, `nearest_curve_distance` and `overlap_with_other_curves`.
-  Combine these with image, relative track layout, curve geometry and neural features.
-  Notebook 12 computes composition per track window before classification.
-  Use one-based average ranks for ties. Distance is the median nearest
-  horizontal separation on shared rows (-1 without neighbors). Overlap
-  is the fraction of candidate rows within 4 px of another curve.
-  Count same-color proposals within 1 px on at least 95% of their union
-  of rows once for context. Retain all candidates for later selection.
-  Use peak simultaneous primary tracks as a proxy for independent tracks.
-  Frequency estimates cycles per 1600 rows from extrema. Estimate spectral
-  periodicity on the longest continuous piece. Appearance uses normal
-  profiles within 5 px, visible ink duty and median ink run lengths.
-  Style flags are heuristics. Keep IDs and coordinates outside feature rows.
-  With saved tracks, load image_features.csv from the same directory.
+[Feature extraction](src/chartline/inference/features.py) produces 226 numeric
+fields per candidate. [Classifier preparation](src/chartline/classifier/training.py)
+adds the reconstruction metadata field `branch`. The table partitions the 227
+inputs by purpose. CB-2 uses the first eight groups (67 fields). CB-1 and
+CB-18 also use both learned vectors (160 more). The reduced set still uses
+ChartLine confidence estimates.
+
+| Group | Count | Fields or expansion |
+|---|---:|---|
+| Image context | 10 | Prefix `image_` on `width`, `height`, `aspect_ratio`, `color_diversity`, `colored_fraction`, `is_grayscale`, `large_color_area_fraction`, `lithology_photo_fraction`, `mean_saturation`, `text_like_fraction` |
+| Relative track layout | 2 | `independent_tracks`, `relative_horizontal_rank` |
+| Detection confidence | 3 | `existence`, `mask_confidence`, `semantic_confidence` |
+| Curve geometry and signal | 10 | `length_px`, `amplitude_px`, `oscillations`, `frequency`, `periodicity`, `period_rows`, `vertical_fraction`, `gap_count`, `continuity`, `row_coverage` |
+| Stroke appearance | 14 | `red`, `green`, `blue`, `hue`, `saturation`, `value`, `dominant_color`, `thickness_px`, `ink_fraction`, `median_ink_run_px`, `is_solid`, `is_dashed`, `is_dotted`, `is_unknown` |
+| Track composition within the window | 23 | `curve_count`, `color_count`, seven `track_fraction_*` color shares, nine `track_mean_*` values and five `track_std_*` values |
+| Curve relative to its neighbors | 4 | `median_x_rank`, `frequency_rank`, `nearest_curve_distance`, `overlap_with_other_curves` |
+| Reconstruction order | 1 | `branch` is the zero-based path extraction order within a query |
+| Query embedding | 128 | `query_0` through `query_127` |
+| Mask-pooled pixel features | 32 | `pooled_0` through `pooled_31`, the mask-weighted means |
+
+- **Scope.** Peak simultaneous primary tracks approximate independent tracks.
+  Image dimensions are inputs. Absolute track bounds, identifiers, evaluation
+  zones and manual `visual_style` are excluded. The classifier infers visual
+  context from the scan and nearby curves.
+- **Appearance and signal.** Sample original RGB pixels along curve normals
+  within 5 px because continuous training masks obscure dashes and thickness.
+  Style flags are heuristic. Frequency estimates cycles per 1,600 rows from
+  extrema. Spectral periodicity uses the longest continuous piece.
+- **Composition.** Compute context before classifier filtering and cross-track
+  deduplication. Within a track window, count same-color traces within 1 px
+  on at least 95% of their union of rows once for context. Color shares use
+  red, yellow, green, cyan, blue, magenta and neutral. Means and standard
+  deviations cover RGB, saturation and thickness. Means also cover all four
+  style flags. Reconstruction artifacts can inflate the candidate count.
+- **Neighbors.** Ranks start at one and average ties. Distance is the median
+  nearest horizontal separation on shared rows, with −1 for no neighbors.
+  Overlap is the fraction of rows within 4 px of another curve.
+
+### Labels, selection and scoring
+
+The batch 2 classifier split has 250 training, 32 validation and 30 holdout
+wells. Training samples windows. Validation and holdout use the full eligible
+window sets. Each training row receives weight proportional to the inverse
+square root of its well's eligible candidate count, normalized to mean one.
+
+[Notebook 15 labels](src/chartline/classifier/labels.py) use deduplicated
+candidates clipped to annotated zones in scored windows. Exclude candidates
+that disappear after clipping and windows without eligible truth. Zero out
+pair scores below 0.5 before Hungarian assignment for training. A matched
+candidate gets label 1 and its assigned F-score. Other eligible candidates
+get zero for both targets, including real curves omitted by annotators.
+
+[Official Curve-PQ](configs/metric.py) uses `score_per_well` with `chunk=1600`
+and `weighted=False`. Resample at 1 px, clip to the zone union within each
+aligned window and drop runs shorter than 50 samples. Match one-to-one
+by maximum total F with 4 px tolerance, then count assigned pairs with
+F ≥ 0.5. This order differs from training. Divide summed accepted F by
+half the combined prediction and truth count. Average scored windows within
+each well, then average wells equally.
+
+### Submitted models and results
+
+CB-1 and CB-2 estimate annotation eligibility with CatBoost classification.
+CB-18 regresses assigned F, clipped to [0, 1] at prediction. Average component
+scores equally before smoothing, then retain scores at or above the threshold.
+
+| Submission | Components | Smoothing | Threshold | Batch 2 holdout | Public Curve-PQ |
+|---|---|---|---:|---:|---:|
+| CB-19 | CB-2 | Standard | 0.35 | 0.7255 | **0.7044** |
+| CB-20B + PP-2C (Hybrid-AS) | CB-2, CB-18 | Adaptive | 0.35 | 0.7289 | 0.7013 |
+| CB-13 | CB-1 | Standard | 0.40 | 0.7295 | 0.7001 |
+| CB-20C (Triple-WS) | CB-1, CB-2, CB-18 | Standard | 0.40 | **0.7297** | 0.6972 |
+
+Thresholds reflect [notebook 26](notebooks/26_colab_holdout.ipynb).
+[Standard smoothing](src/chartline/classifier/experiments.py) links mutual,
+unambiguous matches across adjacent windows in the same track using color,
+style, thickness and endpoint continuity. For chains of at least three,
+blend each score with the chain median at equal weights.
+[PP-2C](src/chartline/classifier/adaptive.py) uses median weight
+`0.75 * clip(1 - 2 * std(scores), 0, 1)` so inconsistent chains contribute
+less. Against standard CB-20B it improved 10 holdout wells and tied 20.
+
+[Notebook 27](notebooks/27_kaggle_ensembles.ipynb) writes each ensemble
+independently. Reuse curve slots across distinct windows with null separators.
+This preserves local matches without claiming a continuous physical identity
+across the well. Check the sample IDs, 300 curves and 5 million points per
+well, coordinate limit of 1 million and curve length limit of 2 million px.
+
+### Oracle evaluation and research priorities
+
+The [selection oracle](src/chartline/classifier/oracle.py) uses annotations
+to choose among fixed deduplicated trajectories. On the 32 validation wells
+it achieved 0.853516 versus 0.757038 for standard CB-20B. The 0.096478 gap
+measures potential from better selection on those candidates. The remaining
+gap to 1 includes missed tracks, merged masks and reconstruction errors.
+This experiment cannot attribute the loss to ChartLine alone.
+
+1. **Track detection and ChartLine.** Compare detected crops and annotated
+   crops at identical depths. Measure containment, missed curves, query
+   saturation and instance separation for dense clusters and double curves.
+2. **Candidate generation.** Measure mask coverage first, then compare oracle
+   Curve-PQ before and after deduplication on reconstructed polylines.
+   Vary query cutoffs, path count and fragment handling one at a time.
+   Track candidate volume, recall, runtime and final classifier Curve-PQ
+   together to identify when extra proposals help.
+3. **Generalization.** Public and holdout rankings reversed across the four
+   submissions. This limits confidence in small differences on batch 2.
+   Group splits by well, check detector training overlap, stratify by style
+   and density, and reserve an untouched batch for external evaluation.
+   The current holdout informed model selection.
 
 ## Deferred experiments
 
 Keep the split, representative windows and update budgets fixed when comparing
 variants. Record settings, memory, throughput, per-group metrics and observed
 failure modes. Prioritize fewer identity switches, merges and fragments and
-higher held-out Curve-PQ once reconstruction is available.
+higher held-out Curve-PQ.
 
 | Question | Planned comparison or trigger |
 |---|---|
@@ -452,4 +513,4 @@ higher held-out Curve-PQ once reconstruction is available.
 | Model cost | Ablate CMA, SSF scales and directional capacity. Compare dilation or deeper/asymmetric pooling if context is inadequate. Benchmark CPU and GPU before increasing query capacity. |
 | Generalization | If time permits, test mild brightness, contrast, saturation, gamma, noise and blur. Preserve meaningful hues. Current sampling already varies vertical position. No resizing, flipping, geometric distortion or synthetic occlusion in the baseline. |
 | Broader inference | Investigate verified empty windows, confidence calibration and larger query counts if false detections or saturation warrant it. Never assume unannotated areas are empty. Defer dedicated attribute heads until image-based estimates are evaluated. |
-| Training operations | Evaluate early stopping, persistent cloud storage and caching after throughput measurements. Reassess excluded 4b annotations before any expanded fit. Protect the classifier holdout. |
+| Training operations | Evaluate early stopping, persistent cloud storage and caching after throughput measurements. Reassess excluded 4b annotations before any expanded fit. Reserve a fresh holdout before further model selection. |
