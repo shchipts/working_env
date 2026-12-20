@@ -6,8 +6,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Rectangle
 
-from .evaluation import HEIGHT, inside, parts, rect, tracks_for
-from .reader import boxes, crop, index, records, scan
+from .evaluation import HEIGHT, curve_windows, inside, rect, tracks_for
+from .reader import crop, index, records, scan
 
 
 def show(
@@ -50,17 +50,23 @@ def show(
             "-",
         )
     if annotations:
-        zones = dict(boxes(row, w, h))
+        zones = dict(enumerate(json.loads(row["zone"])))
         for z, box in zones.items():
             mark(box, "royalblue", f"Z{z}", "--")
         for curve in json.loads(row["curves"]):
-            for x, v in parts(curve, list(zones.values())):
+            for win, x, v in curve_windows(curve, list(zones.values())):
+                if win * HEIGHT >= b or (win + 1) * HEIGHT <= y:
+                    continue
                 view = (v >= y) & (v < b)
                 if not view.any():
                     continue
                 xx, vv = x[view], v[view]
-                hits = [inside(xx, vv, rect(t)) for t in tracks]
-                covered = np.any(hits, axis=0) if hits else np.zeros(len(xx), bool)
+                hits = [
+                    inside(x, v, rect(t))
+                    for t in tracks
+                    if t["top"] < (win + 1) * HEIGHT and t["bottom"] > win * HEIGHT
+                ]
+                covered = np.any(hits, axis=0) if hits else np.zeros(len(x), bool)
                 split = (
                     covered.mean() >= 0.98
                     and max((a.mean() for a in hits), default=0) < 0.95
@@ -68,7 +74,9 @@ def show(
                 ax.scatter(
                     xx,
                     vv,
-                    c=np.where(covered, "purple" if split else "deepskyblue", "red"),
+                    c=np.where(
+                        covered[view], "purple" if split else "deepskyblue", "red"
+                    ),
                     s=1,
                 )
     ax.set(

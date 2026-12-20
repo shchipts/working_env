@@ -1,13 +1,13 @@
 """Geometry proxies for track readiness. Does not compute Curve-PQ."""
 
 import json
+import math
 from collections import defaultdict
 
 import numpy as np
 import pandas as pd
 
-from .reader import boxes, records, selected
-from .structural import runs
+from .reader import records, selected
 
 HEIGHT = 1600
 METRICS = ["coverage", "containment", "contained", "missed", "fragmented"]
@@ -23,7 +23,7 @@ def sample(curve):
         if len(pts) > 1:
             xy = np.asarray(pts, float)
             d = np.r_[0, np.hypot(*np.diff(xy, axis=0).T).cumsum()]
-            steps = np.arange(0, d[-1] + 1e-8)
+            steps = np.append(np.arange(0.0, d[-1]), d[-1])
             yield np.interp(steps, d, xy[:, 0]), np.interp(steps, d, xy[:, 1])
         pts = []
 
@@ -31,16 +31,6 @@ def sample(curve):
 def inside(x, y, rect):
     l, t, r, b = rect
     return (x >= l) & (x < r) & (y >= t) & (y < b)
-
-
-def parts(curve, rects):
-    for x, y in sample(curve):
-        valid = np.zeros(len(x), bool)
-        for rect in rects:
-            valid |= inside(x, y, rect)
-        for a, b in runs(valid):
-            if b - a >= 50:
-                yield x[a:b], y[a:b]
 
 
 def tracks_for(c):
@@ -67,17 +57,44 @@ def scope_boxes(i, zones, selection):
 
 
 def curve_windows(curve, rects):
+    """Clip each part to each inclusive window-zone union before filtering runs."""
     windows = defaultdict(list)
-    for x, y in parts(curve, rects):
-        ids = (y // HEIGHT).astype(int)
-        for seg in np.split(np.arange(len(y)), np.flatnonzero(np.diff(ids)) + 1):
-            windows[ids[seg[0]]].append((x[seg], y[seg]))
-    for k, chunks in windows.items():
-        yield int(k), *[np.concatenate(v) for v in zip(*chunks)]
+    for x, y in sample(curve):
+        order = np.argsort(y, kind="stable")
+        depth = y[order]
+        for k in range(
+            math.ceil(depth[0] / HEIGHT) - 1, math.floor(depth[-1] / HEIGHT) + 1
+        ):
+            lo, hi = k * HEIGHT, (k + 1) * HEIGHT
+            zones = [
+                (l, r, max(t, lo), min(b, hi))
+                for l, t, r, b in rects
+                if min(b, hi) > max(t, lo)
+            ]
+            if not zones:
+                continue
+            idx = np.sort(
+                order[depth.searchsorted(lo) : depth.searchsorted(hi, side="right")]
+            )
+            if len(idx) < 50:
+                continue
+            u, v = x[idx], y[idx]
+            valid = np.zeros(len(idx), bool)
+            for l, r, t, b in zones:
+                valid |= (u >= l) & (u <= r) & (v >= t) & (v <= b)
+            # Going outside the window breaks a run even when both ends are inside.
+            kept = idx[valid]
+            if len(kept) < 50:
+                continue
+            for segment in np.split(kept, np.flatnonzero(np.diff(kept) != 1) + 1):
+                if len(segment) >= 50:
+                    windows[k].append((x[segment], y[segment]))
+    for k, chunks in sorted(windows.items()):
+        yield k, *[np.concatenate(v) for v in zip(*chunks)]
 
 
-def measure(i, row, shape, tracks, selection):
-    zones = dict(boxes(row, *shape))
+def measure(i, row, tracks, selection):
+    zones = dict(enumerate(json.loads(row["zone"])))
     curves = json.loads(row["curves"])
     for scope, style, rects in scope_boxes(i, zones, selection):
         counts = defaultdict(int)
@@ -144,8 +161,7 @@ def evaluate(c):
     for n, (i, row) in enumerate(records(c), 1):
         if i not in images.index:
             raise ValueError(f"Run notebook 10 first for {i}")
-        shape = images.loc[i, ["image_width", "image_height"]].astype(int).tolist()
-        frame = pd.DataFrame(measure(i, row, shape, tracks.get(i, []), selection))
+        frame = pd.DataFrame(measure(i, row, tracks.get(i, []), selection))
         if not frame.empty:
             frame.to_csv(
                 per_curve, index=False, mode="a" if wrote else "w", header=not wrote

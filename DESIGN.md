@@ -45,7 +45,7 @@ smoke checks. Keep competition data and experiment artifacts outside Git.
   memorization only. For GPU evaluation, report separately on thick separated
   curves with crossings, thin dense clusters, and one or two curves with rapid
   oscillations. Inspect merging, fragmentation, identity switches and missed peaks.
-- Use batch 2 alone for classifier fitting and local validation. Proposed
+- Use batch 2 (500 images) alone for classifier fitting and local validation. Proposed
   split: hold out entire image IDs before generating classifier rows. For
   independent validation, exclude every GPU-FULL training and checkpoint
   selection image from the holdout. Prefer detector-unseen images for fitting
@@ -352,7 +352,7 @@ unavailable at test time and must stay out of classifier features.
 
 The [evaluation](src/chartline/tracks/evaluation.py) samples original straight
 segments at 1 px arc-length intervals, splits on nulls, clips to rectangle
-unions and drops runs with fewer than 50 samples before windowing. It does
+unions inside each aligned window and drops runs with fewer than 50 samples there. It does
 not infer wraps for scoring. Verify clipping and gap semantics with the
 official kernel. For each curve in each source-aligned window, coverage uses
 the union of crops and containment uses the best single crop. Report the
@@ -381,7 +381,9 @@ visually because a full-width crop can score perfectly on containment.
    Associate neighboring pieces within each track using color, dash style,
    thickness and endpoint continuity, allowing unmatched pieces and null
    gaps. Do this before classification to aggregate appearance and reduce
-   the risk of exceeding 300 curves per well. Query IDs are local.
+   the risk of exceeding 300 curves per well. Validate at most 5 million
+   points per well, coordinates up to 1,000,000 and length at most 2,000,000
+   px per curve. Restrict IDs to sample_submission.csv. Query IDs are local.
 3. **Official evaluation.** Use [metric.py](configs/metric.py) with
    score_per_well(..., "id", details=True, chunk=1600, weighted=False).
    score_well alone defaults to whole-well matching. Resample each part at
@@ -392,8 +394,7 @@ visually because a full-width crop can score perfectly on containment.
    jumps without nulls draw straight segments. Maximize total F (4 px
    tolerance) before filtering assigned pairs at F ≥ 0.5. Average eligible
    windows equally within wells, then eligible wells equally. Notebook 11
-   uses a pre-window length filter and half-open bounds for geometric
-   diagnostics. Its output and checkpoint Dice are proxies for Curve-PQ.
+   uses inclusive scoring bounds and half-open TIFF crop bounds. Its output and checkpoint Dice are proxies for Curve-PQ.
 4. **Quality and features.** Flag annotation mismatches using overlays and
    distance coverage. Measure scan and region dimensions, layout, color,
    grids, photos and textures. Estimate curve color, style, thickness, length,
