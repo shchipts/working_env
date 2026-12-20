@@ -35,11 +35,13 @@ def optimal(scores):
     raise RuntimeError("Assignment did not converge")
 
 
-def select(row, candidates):
+def select(row, candidates, *, already_deduplicated=False):
     truth = metric._Parts(metric._parse_curves(row["curves"], ValueError, "truth"))
     zone = metric._parse_zone(row["zone"])
     groups = defaultdict(list)
-    for j in deduplicate(candidates)[0]:
+    for j in (
+        range(len(candidates)) if already_deduplicated else deduplicate(candidates)[0]
+    ):
         groups[candidates[j]["y_start"]].append(j)
     chosen = np.zeros(len(candidates))
     windows = []
