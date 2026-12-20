@@ -56,7 +56,7 @@ def weights(frame):
 
 def fit(train, val, fields, name, out, iterations=None):
     start = perf_counter()
-    sizes = {"CB-1": 227, "CB-2": 67, "CB-8": 227, "CB-18": 227}
+    sizes = {"CB-1": 227, "CB-2": 67, "CB-8": 227, "CB-18": 227, "CB-25": 67}
     if name == "CB-17":
         from .track_context import EXTRA
 
@@ -66,13 +66,15 @@ def fit(train, val, fields, name, out, iterations=None):
     if name not in sizes:
         raise ValueError(name)
     fields = [
-        f for f in fields if name != "CB-2" or not f.startswith(("query_", "pooled_"))
+        f
+        for f in fields
+        if name not in ("CB-2", "CB-25") or not f.startswith(("query_", "pooled_"))
     ]
     if len(fields) != sizes[name] or "branch" not in fields:
         raise ValueError("Feature mismatch")
     folder = out / name
     folder.mkdir(exist_ok=True, parents=True)
-    regression = name == "CB-18"
+    regression = name in ("CB-18", "CB-25")
     loss = "RMSE" if regression else "Logloss"
     target = "assigned_f" if regression else "label"
     if target in fields:
