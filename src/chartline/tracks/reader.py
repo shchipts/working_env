@@ -64,7 +64,15 @@ def records(c):
 
 
 def index(path):
-    if path.is_dir():
+    """Prefer original scans over validation copies, then the shallowest path."""
+    folder = path.is_dir()
+
+    def priority(file):
+        relative = file.relative_to(path)
+        cached = any(part.casefold() == "validation_images" for part in relative.parts[:-1])
+        return cached, len(relative.parts), relative.as_posix()
+
+    if folder:
         names = (p for p in path.rglob("*") if p.is_file())
     else:
         with ZipFile(path) as z:
@@ -75,7 +83,10 @@ def index(path):
         if p.suffix.lower() not in (".tif", ".tiff") or p.name.startswith("._"):
             continue
         if p.stem in result:
-            raise ValueError(f"Duplicate TIFF: {name}")
+            if not folder:
+                raise ValueError(f"Duplicate TIFF in archive: {name}")
+            if priority(p) >= priority(result[p.stem]):
+                continue
         result[p.stem] = name
     return result
 
