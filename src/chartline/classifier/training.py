@@ -56,15 +56,19 @@ def weights(frame):
 
 def fit(train, val, fields, name, out, iterations=None):
     start = perf_counter()
-    if name not in ("CB-1", "CB-2", "CB-8"):
+    sizes = {"CB-1": 227, "CB-2": 67, "CB-8": 227}
+    if name == "CB-17":
+        from .track_context import EXTRA
+
+        if fields[227:] != EXTRA:
+            raise ValueError("Unexpected track context")
+        sizes[name] = 227 + len(EXTRA)
+    if name not in sizes:
         raise ValueError(name)
     fields = [
         f for f in fields if name != "CB-2" or not f.startswith(("query_", "pooled_"))
     ]
-    if (
-        len(fields) != {"CB-1": 227, "CB-2": 67, "CB-8": 227}[name]
-        or "branch" not in fields
-    ):
+    if len(fields) != sizes[name] or "branch" not in fields:
         raise ValueError("Feature mismatch")
     folder = out / name
     folder.mkdir(exist_ok=True, parents=True)
