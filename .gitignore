@@ -225,5 +225,8 @@ __marimo__/
 # Local competition inputs and experiment artifacts
 /data/*
 !/data/README.md
+!/data/selected_zones.csv
+!/data/b02_classifier_split.csv
+!/data/zones.csv
 /outputs/*
 !/outputs/.gitkeep

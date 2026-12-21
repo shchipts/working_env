@@ -1,5 +1,12 @@
 # Wellbore ChartLine
 
+The reference solution for the ROGII wellbore curve tracing competition scored
+**0.7267 private Curve-PQ**. CB-19 uses GPU-FULL candidates and CB-2 with
+adjacent-window smoothing at 0.35. See [Reproduction flow](REPRODUCTION_FLOW.md)
+for training and inference. [Experiments](EXPERIMENTS.md) records the historical
+results. The [research-v1.0 snapshot](https://github.com/shchipts/working_env/tree/research-v1.0)
+preserves the other classifiers, ensembles and postprocessing notebooks.
+
 See [Design decisions and experiment plan](DESIGN.md) for the architecture, data rules, training parameters and deferred work.
 
 A [ChartLine](https://doi.org/10.3390/s24217015) adaptation for overlapping well-log
@@ -37,8 +44,8 @@ py -3.12 -m venv .venv
    Each NPZ contains the source bbox, semantic and individual probabilities,
    existence scores, query embeddings and pooled feature means and standard
    deviations. Allow about 30 MB per 1600 × 450 window before compression.
-   Query indices are local to each window. Stitching, polyline extraction,
-   competition scoring and GradientBoosting remain separate downstream work.
+   Query indices are local to each window. For reconstruction and
+   classification follow the reproduction flow linked above.
 
 Runs under outputs/ include config, split, history, validation panels and best.pt
 and last.pt at validation intervals and the final update. Resume assumes unchanged
@@ -100,8 +107,8 @@ windows and are not an independent generalization score.
 
 ## GPU-01 on Kaggle
 
-Run `python scripts/package_gpu01.py` from the checkout. Upload the generated
-`outputs/kaggle/chartline_gpu01.zip` as a private Kaggle dataset. Import
+Run `python scripts/package.py` from the checkout. Upload the generated
+`outputs/chartline.zip` as a private Kaggle dataset. Import
 [GPU-01.ipynb](notebooks/GPU-01.ipynb) as a private notebook. Attach the
 code dataset, competition training data and a private selected_zones.csv
 including 2b4bdd31,2. Enable one GPU and run the notebook. Use only one
@@ -119,11 +126,11 @@ single_window_debug for held-out training.
 
 ## GPU-50 on Kaggle
 
-Run `python scripts/package_gpu01.py --gpu50` and upload
-`outputs/kaggle/chartline_gpu50.zip` as a private code dataset. Import
+Run `python scripts/package.py` and upload
+`outputs/chartline.zip` as a private code dataset. Import
 `notebooks/GPU-50.ipynb` in a fresh GPU session. Attach the code, ROGII
-training data and one selected_zones.csv with image_id, zone_id (zero-based),
-visual_style (text), split (37 train and 19 val). Different zones from the same image
+training data and one external selected_zones_gpu50.csv with image_id, zone_id (zero-based),
+visual_style (text), split (37 train and 19 val). This pilot file is separate from the tracked 336-zone selection and is required only to retrain GPU-50. Different zones from the same image
 may appear in both splits. Overlapping zones can inflate validation scores.
 Start from scratch. Validation runs every 100 optimizer updates through 2,000.
 Download GPU-50.zip and extract under outputs/ for notebook 06.
@@ -132,14 +139,14 @@ For recovery attach the extracted run and set previous in the notebook.
 
 ## GPU-FULL on Kaggle
 
-Build with `python scripts/package_gpu01.py --gpufull`. Import
+Build with `python scripts/package.py`. Import
 `notebooks/GPU-FULL.ipynb` in a fresh private notebook with one GPU.
 Attach the following inputs once each. Internet can stay off.
 
-- `outputs/kaggle/chartline_gpufull.zip` as a private code dataset
+- `outputs/chartline.zip` as a private code dataset
 - ROGII training data with extracted batch 2 TIFFs and `train_curves_b02.csv`
 - `selected_zones.csv` with image_id, zone_id, visual_style and split
-  (250 train, 81 val). Remove 4b and put all style 15 zones in train.
+  (336 rows). The notebook excludes 4b and assigns style 15 to training, leaving 250 train and 81 validation zones.
 - Original notebook 08 `zones.csv`. Only training keys and within_8px are used.
 
 Use Save Version → Save & Run All. Training starts from scratch. Each epoch

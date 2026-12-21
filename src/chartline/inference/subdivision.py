@@ -11,6 +11,7 @@ import pandas as pd
 from configs import metric
 
 from ..classifier.dedup import deduplicate
+from ..classifier.smoothing import smooth
 from ..classifier.training import assemble, probabilities
 from ..tracks.reader import boxes, index, scan
 from .generation import _windows, read_well
@@ -55,8 +56,8 @@ def variants(original, extra, parents):
 def score(i, row, raw, model):
     kept, dropped = deduplicate(raw)
     candidates = [raw[j] for j in kept]
-    p = probabilities(model, candidates)
-    curves = assemble(candidates, p, 0.40)
+    p = smooth(candidates, probabilities(model, candidates))
+    curves = assemble(candidates, p, 0.35)
     truth = pd.DataFrame([{"id": i, "zone": row["zone"], "curves": row["curves"]}])
     pred = pd.DataFrame(
         [{"id": i, "curves": json.dumps(curves, separators=(",", ":"))}]
@@ -67,7 +68,7 @@ def score(i, row, raw, model):
     return {
         "raw": len(raw),
         "duplicates": len(dropped),
-        "selected": int((p >= 0.4).sum()),
+        "selected": int((p >= 0.35).sum()),
         "curve_pq": pq,
     }
 

@@ -155,14 +155,14 @@ def run(data, outputs, run_id="gpu-full-best-b02-v1"):
         records,
         columns=["image_id", "oracle_pq", "window_optimum", "windows", "selected"],
     )
-    baseline = outputs / "classifier/comparison/val_by_well.csv"
+    baseline = outputs / "classifier/CB-19/val_by_well.csv"
     if baseline.is_file():
         prior = pd.read_csv(baseline, dtype={"image_id": str})
-        ref = prior[(prior.model == "CB-1") & (prior.threshold == 0.4)].set_index(
+        ref = prior[(prior.model == "CB-19") & (prior.threshold == 0.35)].set_index(
             "image_id"
         )
-        result["cb1"] = result.image_id.map(ref.curve_pq)
-        result["headroom"] = result.oracle_pq - result.cb1
+        result["cb19"] = result.image_id.map(ref.curve_pq)
+        result["headroom"] = result.oracle_pq - result.cb19
     result.to_csv(dest / "by_well.csv", index=False)
     if not np.allclose(result.oracle_pq, result.window_optimum, atol=1e-6, rtol=0):
         print(

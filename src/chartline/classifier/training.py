@@ -1,4 +1,4 @@
-"""CB-1 / CB-2 fitting and CB-6 evaluation on complete wells."""
+"""CB-2 fitting and CB-6 evaluation on complete wells."""
 
 import gzip
 import json
@@ -6,7 +6,7 @@ from time import perf_counter
 
 import numpy as np
 import pandas as pd
-from catboost import CatBoostClassifier, CatBoostRegressor, Pool
+from catboost import CatBoostClassifier, Pool
 from sklearn.metrics import precision_recall_fscore_support, roc_auc_score
 
 from configs import metric
@@ -56,35 +56,20 @@ def weights(frame):
 
 def fit(train, val, fields, name, out, iterations=None):
     start = perf_counter()
-    sizes = {"CB-1": 227, "CB-2": 67, "CB-8": 227, "CB-18": 227, "CB-25": 67}
-    if name == "CB-17":
-        from .track_context import EXTRA
-
-        if fields[227:] != EXTRA:
-            raise ValueError("Unexpected track context")
-        sizes[name] = 227 + len(EXTRA)
-    if name not in sizes:
+    if name != "CB-2":
         raise ValueError(name)
-    fields = [
-        f
-        for f in fields
-        if name not in ("CB-2", "CB-25") or not f.startswith(("query_", "pooled_"))
-    ]
-    if len(fields) != sizes[name] or "branch" not in fields:
+    fields = [f for f in fields if not f.startswith(("query_", "pooled_"))]
+    if len(set(fields)) != 67 or len(fields) != 67 or "branch" not in fields:
         raise ValueError("Feature mismatch")
     folder = out / name
     folder.mkdir(exist_ok=True, parents=True)
-    regression = name in ("CB-18", "CB-25")
-    loss = "RMSE" if regression else "Logloss"
-    target = "assigned_f" if regression else "label"
-    if target in fields:
+    loss = "Logloss"
+    target = "label"
+    if target in fields or "assigned_f" in fields:
         raise ValueError("Target leakage")
-    estimator = CatBoostRegressor if regression else CatBoostClassifier
-    model = estimator(
-        iterations=iterations
-        if iterations is not None
-        else (250 if name == "CB-8" else 500),
-        depth=4 if name == "CB-8" else 6,
+    model = CatBoostClassifier(
+        iterations=500 if iterations is None else iterations,
+        depth=6,
         learning_rate=0.05,
         loss_function=loss,
         random_seed=42,

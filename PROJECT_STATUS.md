@@ -1,6 +1,10 @@
 # ChartLine project status
 
-**Competition complete · Development branch `work` · Baseline commit `d3f46f9`**
+**Competition complete · Development branch `work` · Reference model CB-19**
+
+See [Reproduction flow](REPRODUCTION_FLOW.md) for current instructions. [research-v1.0](https://github.com/shchipts/working_env/tree/research-v1.0) preserves the full research code and [experiment history](EXPERIMENTS.md).
+
+**Historical baseline commit `d3f46f9`**
 
 The best selected submission scored **0.7267 private Curve-PQ** in the
 [ROGII wellbore curve tracing competition](https://www.kaggle.com/competitions/rogii-2-wellbore-curve-tracing).
@@ -44,11 +48,11 @@ model selection and is now a historical benchmark.
    predictions outside Git. Save package versions, hashes, run configuration
    and notebook versions with each experiment.
 3. For local Windows development use Python 3.12 from the repository root.
-   CatBoost is an additional dependency for classifier experiments.
+   The project dependencies include CatBoost.
 
    ```powershell
    py -3.12 -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install -r requirements.txt catboost
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
    .\.venv\Scripts\python.exe -m jupyterlab
    ```
 
@@ -58,8 +62,8 @@ model selection and is now a historical benchmark.
    verify split IDs, run metadata, sample flags, deduplication and metric
    revision before starting new experiments.
 5. For a second check, [26_colab_holdout](notebooks/26_colab_holdout.ipynb)
-   runs all seven frozen configurations. Compare `classifier/holdout_26/models.csv`,
-   `paired.csv` and `holdout_by_well.csv` with the historical results.
+   evaluates CB-19 at 0.35. Compare `classifier/holdout_cb19/models.csv` and
+   `holdout_by_well.csv` with the historical CB-19 mean of 0.725483.
    Use validation for new development. Avoid further holdout tuning.
 
 ### Artifact map
@@ -76,7 +80,7 @@ including leading zeros, and keep style suffixes such as `10b`.
 | Automatic tracks | Notebook 10 `outputs/track_detection/full/` with `tracks.csv`, `image_features.csv` and `track_zone_mapping.csv`. Copy the first two tables to the Drive root for notebook 14. |
 | Batch 2 candidates | Notebook 14 `train_candidates/RUN/{train,val,holdout}/` and `manifest.csv`. One compressed JSON per well. Holdout needs all 30 files. |
 | Labels | Notebook 15 `classifier_labels/RUN/{train,val}/` with `rows.csv.gz`, `features.json`, `audit.csv.gz`, `summary.csv`. Needed for fitting. Notebook 26 scores directly from candidates and annotations. |
-| CatBoost models | `classifier/{CB-1,CB-2,CB-18,CB-25}/model.cbm`. All four are needed for notebook 26. CB-25 is absent from the submitted ensembles. |
+| CatBoost model | `classifier/CB-2/model.cbm` from notebook 16. Use the same model for 24, 24a and 26. |
 | Test cache | Saved Kaggle notebook 13 output `test_candidates/<id>.json.gz` for all 1,000 sample IDs, run `gpu-full-best-v1`. Preserve a saved version independently of the live session. |
 
 ### Rebuild order if artifacts are missing
@@ -84,9 +88,8 @@ including leading zeros, and keep style suffixes such as `10b`.
 Notebook numbers refer to [notebooks/](notebooks/). Start at the earliest
 missing dependency. The notebook headers describe the required private ZIPs.
 For source bundles preserve `src/chartline/` and `configs/` at archive root,
-including [metric.py](configs/metric.py) for evaluation. Use the names expected
-by each notebook, including `chartline_train.zip`, `chartline_labels.zip`,
-`chartline_oracle.zip` and `chartline_holdout.zip`. Use a fresh Colab runtime
+including [metric.py](configs/metric.py) for evaluation. Run `python scripts/package.py`
+to build `outputs/chartline.zip`. Use a fresh Colab runtime
 when replacing code. Old IPython autoreload can fail on Python 3.13.
 
 | Stage | Completed work and recovery path |
@@ -94,8 +97,8 @@ when replacing code. Old IPython autoreload can fail on Python 3.13.
 | Detector | 02–09 cover preprocessing, CPU experiments, diagnostics and zone analysis. GPU-01 and GPU-50 were pilots. [GPU-FULL](notebooks/GPU-FULL.ipynb) trained from scratch on Kaggle. Restore its best checkpoint before considering a rerun. |
 | Tracks | 10 detects on scans alone. Use `mode='full'` for batch 2 and the same mode in 11 for coverage evaluation. Use `resume=True` only with unchanged inputs and logic. Inspect 12 on a few windows before scaling. |
 | Candidate generation | 14 on Colab GPU uses the batch 2 scans, annotations, split, tracks, image features, checkpoint and code. Run its benchmark first. 13_kaggle_candidates handles the separate test set on Kaggle GPU with the competition, unpacked source and one `best.pt`. |
-| Selection | 15 assigns labels on CPU. 16 fits CB-1 and CB-2 and sweeps thresholds (CB-6). 17 tests classifier variants and smoothing. 23 fits CB-18, 24a validates CB-19, 25 evaluates ensembles and 28 fits CB-25. |
-| Diagnostics | 18 tests track subdivision, 19 the oracle, 21 fragment consolidation, 22 track context, 29 adaptive smoothing and 30 short gap repair. 26 is the frozen comparison. |
+| Selection | 15 assigns labels. 16 fits CB-2. 24a validates smoothing. 24 generates the Kaggle submission. |
+| Diagnostics | 18 tests subdivision with CB-19. 19 measures the selection oracle. 26 evaluates frozen CB-19 on holdout. |
 
 **Cache safety.** Give changed inputs, weights, track rules or reconstruction
 a new run ID and output directory. Rebuild downstream labels and features
@@ -157,13 +160,10 @@ Use Kaggle CPU with Internet off, competition `sample_submission.csv` and the
 saved test cache. Submission notebooks embed inference logic. Keep them in
 sync with [classifier code](src/chartline/classifier/) when changing behavior.
 
-- 20 uses CB-1 alone at 0.40. [24](notebooks/24_kaggle_cb19.ipynb) uses CB-2
-  alone. Attach only the intended `model.cbm` for each. Both write
-  `submission.csv.zip`, so preserve separately. **Verify the submitted CB-19
-  threshold** in the saved run's `cb19_audit.csv`. Notebook 24 defaults to
-  0.30 while notebook 26 evaluates 0.35. The leaderboard report does not
-  identify the executed threshold.
-- [27](notebooks/27_kaggle_ensembles.ipynb) expects copies named `cb1.cbm`,
+- [24](notebooks/24_kaggle_cb19.ipynb) uses CB-2 with adjacent-window
+  smoothing at 0.35. Attach only the CB-2 model and save both
+  `submission.csv.zip` and `cb19_audit.csv`.
+- Archived ensemble notebook [27](https://github.com/shchipts/working_env/blob/research-v1.0/notebooks/27_kaggle_ensembles.ipynb) expects copies named `cb1.cbm`,
   `cb2.cbm` and `cb18.cbm`. Average CB-2 and clipped CB-18 equally, apply
   adaptive PP-2C, then threshold at 0.35 for `cb20b_pp2c.csv.zip`. The last
   cell averages all three equally and uses standard smoothing at 0.40 for

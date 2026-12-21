@@ -1,3 +1,4 @@
+selection: selected_zones_gpu50.csv
 manual_split: true
 expected_zones: {train: 37, val: 19}
 max_updates: 2000

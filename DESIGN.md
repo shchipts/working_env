@@ -1,5 +1,7 @@
 # Wellbore curve recognition design
 
+Current development retains ChartLine and CB-2 with adjacent-window smoothing (CB-19). See [Reproduction flow](REPRODUCTION_FLOW.md) for active runs and [Experiments](EXPERIMENTS.md) for archived comparisons.
+
 This document records the decisions behind the implementation through the Kaggle ensemble submissions. Update it when a decision changes. For an individual experiment,
 use its saved `config.yaml`, `split.csv`, history and code revision to reproduce
 the run. See the [README](README.md) for installation and notebook commands.
@@ -35,7 +37,7 @@ smoke checks. Keep competition data and experiment artifacts outside Git.
   individual tracks across about 20 visual categories. The observed minimum,
   mean and maximum counts are 1, 3 and 15 curves per zone. The observed window
   maximum is 15. Wider scans can exceed this.
-- GPU-50 reads the manual zone split in selected_zones.csv. The 37
+- GPU-50 reads the manual zone split in selected_zones_gpu50.csv. The 37
   training zones and 19 validation zones have string visual_style labels for
   diagnostics only.
 - GPU-FULL uses the expanded manual split. Exclude 4b due to boundary annotations
@@ -130,7 +132,7 @@ sampling can miss regions, so include full-coverage evaluation later.
 ### GPU-FULL inputs and sampling
 
 Use [GPU-FULL.ipynb](notebooks/GPU-FULL.ipynb) with the private code bundle
-built by `python scripts/package_gpu01.py --gpufull`, extracted batch 2 TIFFs,
+built by `python scripts/package.py`, extracted batch 2 TIFFs,
 `train_curves_b02.csv` and the following two files. Each CSV must appear once
 under Kaggle inputs. Both can share one private dataset.
 
@@ -460,16 +462,16 @@ scores equally before smoothing, then retain scores at or above the threshold.
 | CB-13 | CB-1 | Standard | 0.40 | 0.7295 | 0.7001 |
 | CB-20C (Triple-WS) | CB-1, CB-2, CB-18 | Standard | 0.40 | **0.7297** | 0.6972 |
 
-Thresholds reflect [notebook 26](notebooks/26_colab_holdout.ipynb).
-[Standard smoothing](src/chartline/classifier/experiments.py) links mutual,
+Thresholds reflect [the original notebook 26](https://github.com/shchipts/working_env/blob/research-v1.0/notebooks/26_colab_holdout.ipynb).
+[Standard smoothing](src/chartline/classifier/smoothing.py) links mutual,
 unambiguous matches across adjacent windows in the same track using color,
 style, thickness and endpoint continuity. For chains of at least three,
 blend each score with the chain median at equal weights.
-[PP-2C](src/chartline/classifier/adaptive.py) uses median weight
+[PP-2C](https://github.com/shchipts/working_env/blob/research-v1.0/src/chartline/classifier/adaptive.py) uses median weight
 `0.75 * clip(1 - 2 * std(scores), 0, 1)` so inconsistent chains contribute
 less. Against standard CB-20B it improved 10 holdout wells and tied 20.
 
-[Notebook 27](notebooks/27_kaggle_ensembles.ipynb) writes each ensemble
+[Notebook 27](https://github.com/shchipts/working_env/blob/research-v1.0/notebooks/27_kaggle_ensembles.ipynb) writes each ensemble
 independently. Reuse curve slots across distinct windows with null separators.
 This preserves local matches without claiming a continuous physical identity
 across the well. Check the sample IDs, 300 curves and 5 million points per
