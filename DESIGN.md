@@ -2,11 +2,34 @@
 
 This document records the decisions behind the implementation through the Kaggle ensemble submissions. Update it when a decision changes. For an individual experiment,
 use its saved `config.yaml`, `split.csv`, history and code revision to reproduce
-the run. See the [README](README.md) for installation and notebook commands.
+the run. See the competition workflow below.
 
 **Training invariant.** one annotated curve keeps one identity across intersections,
 gaps, wraps, windows and overlapping zones. Its mask can have disconnected
 parts. Two different curves may occupy the same pixel.
+
+## Competition workflow
+
+This branch reproduces CB-19, the best of our submissions (0.7267 private,
+0.7044 public). Earlier experiments mentioned below remain on `work`.
+
+1. Install with `python -m pip install -r requirements.txt` and run
+   `python scripts/package.py`. Upload `outputs/chartline.zip` for Kaggle
+   and place a copy in Colab's `MyDrive/chartline/`. Attach CSVs separately.
+2. Keep the three original CSVs in `data/`. Provide private batch 2
+   annotations locally as `train_curves.csv` and scans as `train_images_b02.zip`.
+   Notebook 08 can regenerate the geometry table. GPU-FULL derives the
+   250/81 split from the 336 original rows. Use its best.pt for both paths.
+3. For fitting, run notebook 10 in full mode, optionally check 11–12, then
+   follow 14–16 for candidate generation, matching and CB-2 training.
+   Validate [smoothing](src/chartline/classifier/smoothing.py) with 24a.
+4. For test predictions use 13 on Kaggle GPU, then standalone 24 on CPU
+   with the saved test_candidates, sample_submission.csv and CB-2 model.cbm.
+   Standard smoothing averages each candidate score with its chain median
+   for mutual matches spanning at least three windows. Verify the threshold
+   against the original cb19_audit.csv before claiming exact reproduction.
+   Notebook 24 defaults to 0.30 and the historical holdout used 0.35.
+   The final archive is submission.csv.zip.
 
 ## Scope and evidence
 
@@ -68,7 +91,7 @@ limits and package that single CSV as submission.csv.zip.
 
 ## Preprocessing and geometry
 
-See [local file formats](data/README.md), [reader](src/chartline/data/reader.py)
+See the CSV files in `data/`, [reader](src/chartline/data/reader.py)
 and [rasterizer](src/chartline/data/masks.py).
 
 1. Resolve the selection CSV against annotation rows once per training session.
@@ -130,14 +153,14 @@ sampling can miss regions, so include full-coverage evaluation later.
 ### GPU-FULL inputs and sampling
 
 Use [GPU-FULL.ipynb](notebooks/GPU-FULL.ipynb) with the private code bundle
-built by `python scripts/package_gpu01.py --gpufull`, extracted batch 2 TIFFs,
+built by `python scripts/package.py`, extracted batch 2 TIFFs,
 `train_curves_b02.csv` and the following two files. Each CSV must appear once
 under Kaggle inputs. Both can share one private dataset.
 
 | File | Authority and usage |
 |---|---|
 | `selected_zones.csv` | Sole source for membership, `split` (train or val) and `visual_style`. Removing five style 4b zones leaves 331 zones, 250 train and 81 validation. Image `1c689a3d` supplies all three style 15 training zones. |
-| `outputs/zone_analysis/zones.csv` | Reuse the original 336 rows from notebook 08. Join training rows on string `image_id` and integer `zone_id` for `within_8px`. Ignore its split and style columns. No need to upload `styles.csv`. |
+| `data/zones.csv` | Reuse the original 336 rows from notebook 08. Join training rows on string `image_id` and integer `zone_id` for `within_8px`. Ignore its split and style columns. No need to upload `styles.csv`. |
 
 Visual styles are approximate human groupings. Example suffixes such as
 `10_2` denote another example of `10`. Keep `10b` distinct. Use canonical
@@ -446,71 +469,3 @@ by maximum total F with 4 px tolerance, then count assigned pairs with
 F ≥ 0.5. This order differs from training. Divide summed accepted F by
 half the combined prediction and truth count. Average scored windows within
 each well, then average wells equally.
-
-### Submitted models and results
-
-CB-1 and CB-2 estimate annotation eligibility with CatBoost classification.
-CB-18 regresses assigned F, clipped to [0, 1] at prediction. Average component
-scores equally before smoothing, then retain scores at or above the threshold.
-
-| Submission | Components | Smoothing | Threshold | Batch 2 holdout | Public Curve-PQ |
-|---|---|---|---:|---:|---:|
-| CB-19 | CB-2 | Standard | 0.35 | 0.7255 | **0.7044** |
-| CB-20B + PP-2C (Hybrid-AS) | CB-2, CB-18 | Adaptive | 0.35 | 0.7289 | 0.7013 |
-| CB-13 | CB-1 | Standard | 0.40 | 0.7295 | 0.7001 |
-| CB-20C (Triple-WS) | CB-1, CB-2, CB-18 | Standard | 0.40 | **0.7297** | 0.6972 |
-
-Thresholds reflect [notebook 26](notebooks/26_colab_holdout.ipynb).
-[Standard smoothing](src/chartline/classifier/experiments.py) links mutual,
-unambiguous matches across adjacent windows in the same track using color,
-style, thickness and endpoint continuity. For chains of at least three,
-blend each score with the chain median at equal weights.
-[PP-2C](src/chartline/classifier/adaptive.py) uses median weight
-`0.75 * clip(1 - 2 * std(scores), 0, 1)` so inconsistent chains contribute
-less. Against standard CB-20B it improved 10 holdout wells and tied 20.
-
-[Notebook 27](notebooks/27_kaggle_ensembles.ipynb) writes each ensemble
-independently. Reuse curve slots across distinct windows with null separators.
-This preserves local matches without claiming a continuous physical identity
-across the well. Check the sample IDs, 300 curves and 5 million points per
-well, coordinate limit of 1 million and curve length limit of 2 million px.
-
-### Oracle evaluation and research priorities
-
-The [selection oracle](src/chartline/classifier/oracle.py) uses annotations
-to choose among fixed deduplicated trajectories. On the 32 validation wells
-it achieved 0.853516 versus 0.757038 for standard CB-20B. The 0.096478 gap
-measures potential from better selection on those candidates. The remaining
-gap to 1 includes missed tracks, merged masks and reconstruction errors.
-This experiment cannot attribute the loss to ChartLine alone.
-
-1. **Track detection and ChartLine.** Compare detected crops and annotated
-   crops at identical depths. Measure containment, missed curves, query
-   saturation and instance separation for dense clusters and double curves.
-2. **Candidate generation.** Measure mask coverage first, then compare oracle
-   Curve-PQ before and after deduplication on reconstructed polylines.
-   Vary query cutoffs, path count and fragment handling one at a time.
-   Track candidate volume, recall, runtime and final classifier Curve-PQ
-   together to identify when extra proposals help.
-3. **Generalization.** Public and holdout rankings reversed across the four
-   submissions. This limits confidence in small differences on batch 2.
-   Group splits by well, check detector training overlap, stratify by style
-   and density, and reserve an untouched batch for external evaluation.
-   The current holdout informed model selection.
-
-## Deferred experiments
-
-Keep the split, representative windows and update budgets fixed when comparing
-variants. Record settings, memory, throughput, per-group metrics and observed
-failure modes. Prioritize fewer identity switches, merges and fragments and
-higher held-out Curve-PQ.
-
-| Question | Planned comparison or trigger |
-|---|---|
-| Sparse foreground | Compare Dice + BCE with focal modulation. Test semantic-only, then both heads. Semantic-only needs separate switches. Check the paper's ImDice and ImBCE equations before reproducing its hybrid loss. |
-| Close curves and tolerance | Compare 3 px targets with 1 px and Gaussian targets around σ = 1 px. Measure recall at 1, 2 and 4 px. Evaluate a 4 px tolerant loss and matching cost separately while retaining precise localization. |
-| Missing segments | Try target-aware vertical coverage only if gaps persist. It cannot verify horizontal location. Consider multiplicity supervision and an auxiliary 8-channel discriminative embedding head. Supervise embeddings only where exactly one mask is active. |
-| Model cost | Ablate CMA, SSF scales and directional capacity. Compare dilation or deeper/asymmetric pooling if context is inadequate. Benchmark CPU and GPU before increasing query capacity. |
-| Generalization | If time permits, test mild brightness, contrast, saturation, gamma, noise and blur. Preserve meaningful hues. Current sampling already varies vertical position. No resizing, flipping, geometric distortion or synthetic occlusion in the baseline. |
-| Broader inference | Investigate verified empty windows, confidence calibration and larger query counts if false detections or saturation warrant it. Never assume unannotated areas are empty. Defer dedicated attribute heads until image-based estimates are evaluated. |
-| Training operations | Evaluate early stopping, persistent cloud storage and caching after throughput measurements. Reassess excluded 4b annotations before any expanded fit. Reserve a fresh holdout before further model selection. |

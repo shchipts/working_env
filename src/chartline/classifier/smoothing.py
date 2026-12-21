@@ -1,10 +1,8 @@
-"""Validation experiments and reusable candidate scoring for a single well."""
+"""Adjacent-window smoothing for a single well."""
 
 from collections import defaultdict
 
 import numpy as np
-
-from .training import probabilities
 
 GRID = (0.25, 0.30, 0.35, 0.40, 0.45)
 
@@ -34,7 +32,7 @@ def _unique(cost):
 
 
 def matched_chains(candidates):
-    """CB-13. Only mutual one-to-one matches form chains. Keep geometry intact."""
+    """CB-19. Only mutual one-to-one matches form chains. Keep geometry intact."""
     groups = defaultdict(list)
     for i, c in enumerate(candidates):
         f = c["features"]
@@ -66,18 +64,9 @@ def matched_chains(candidates):
 
 
 def smooth(candidates, scores):
-    """Standard CB-13 median smoothing."""
+    """Standard CB-19 median smoothing."""
     adjusted = np.array(scores, dtype=float, copy=True)
     for chain in matched_chains(candidates):
         p = adjusted[chain]
         adjusted[chain] = 0.5 * (p + np.median(p))
     return adjusted
-
-
-def experiment_scores(models, candidates):
-    p = probabilities(models["CB-1"], candidates)
-    return {
-        "CB-7": 0.5 * (p + probabilities(models["CB-2"], candidates)),
-        "CB-8": probabilities(models["CB-8"], candidates),
-        "CB-13": smooth(candidates, p),
-    }, p

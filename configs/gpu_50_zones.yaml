@@ -1,5 +1,0 @@
-manual_split: true
-expected_zones: {train: 37, val: 19}
-max_updates: 2000
-warmup_updates: 100
-validation_interval: 100
