@@ -26,9 +26,8 @@ This branch reproduces CB-19, the best of our submissions (0.7267 private,
 4. For test predictions use 13 on Kaggle GPU, then standalone 24 on CPU
    with the saved test_candidates, sample_submission.csv and CB-2 model.cbm.
    Standard smoothing averages each candidate score with its chain median
-   for mutual matches spanning at least three windows. Verify the threshold
-   against the original cb19_audit.csv before claiming exact reproduction.
-   Notebook 24 defaults to 0.30 and the historical holdout used 0.35.
+   for mutual matches spanning at least three windows. Notebook 24 retains
+   smoothed scores of 0.35 or higher, matching the holdout threshold.
    The final archive is submission.csv.zip.
 
 ## Scope and evidence
